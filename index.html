@@ -122,6 +122,23 @@ body{color:var(--t);font-family:var(--fb);-webkit-font-smoothing:antialiased}
 .sw-ms{font-size:20px;font-weight:700;opacity:.85;display:inline-block;min-width:38px;text-align:left}
 .tbar-num.urgent{color:var(--red)}.tbar-num.done{color:#6dcc8a;font-size:22px}
 .tbar-acts{display:flex;gap:5px;flex-shrink:0}
+/* Stopwatch mode: big digits across the full width, label + controls on the row below */
+.tbar.sw-mode{flex-wrap:wrap;row-gap:2px;padding:6px 14px 10px}
+.tbar.sw-mode .tbar-num{order:-1;flex:0 0 100%;min-width:0;font-size:90px;letter-spacing:-.01em;padding:0}
+.tbar.sw-mode .tbar-num.long{font-size:66px}
+.tbar.sw-mode .sw-ms{font-size:.5em;min-width:1.75em}
+/* Ruck dashboard */
+.rk-badge{height:28px;padding:0 10px;border-radius:14px;border:1px solid var(--g);background:rgba(201,168,76,.12);color:var(--g2);font-family:var(--fn);font-size:13px;font-weight:800;cursor:pointer}
+.rk-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.rk-stat{background:var(--bg3);border:1px solid var(--b);border-radius:8px;padding:9px 11px}
+.rk-stat .k{font-family:var(--fn);font-size:10px;letter-spacing:.07em;text-transform:uppercase;color:var(--t2)}
+.rk-stat .v{font-family:var(--fn);font-size:24px;font-weight:800;color:var(--g2);line-height:1.15}
+.rk-stat .s{font-size:10.5px;color:var(--t2);font-family:var(--fn)}
+.rk-tip{position:absolute;z-index:5;width:190px;background:#0f1e30;border:1px solid var(--b2);border-radius:8px;padding:9px 10px;box-shadow:0 6px 18px rgba(0,0,0,.55)}
+.rk-hit{cursor:pointer}
+.hm-node{display:flex;flex-direction:column;align-items:center;cursor:pointer;width:40px}
+.hm-lbl{font-family:var(--fn);font-size:9px;color:var(--t2);margin-top:-4px}
+.hm-cyc{font-family:var(--fn);font-size:11px;font-weight:800;color:var(--g);width:22px;padding-top:12px}
 /* BUTTONS */
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:44px;padding:0 16px;border-radius:6px;border:1px solid var(--b2);background:var(--bg3);color:var(--t);font-family:var(--fn);font-size:14px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;cursor:pointer;user-select:none}
 .btn:active{background:var(--bg5)}
@@ -390,7 +407,7 @@ function def(){return{
   prs:[],prFavs:[],sel:[],stEx:null,stTab:'over',onboarded:false,berserker:false,
   _pName:'',stProgEx:null,stOrmEx:null,lastExport:null,
   name:'',bw:'',bwLog:[],unit:'kg',defRest:60,libSearch:'',
-  deloadWeeks:{},homeGymDays:[],ruckUnit:'mi',ruckZoom:true,backupAsked:{}
+  deloadWeeks:{},homeGymDays:[],ruckUnit:'mi',ruckBaseKg:43,backupAsked:{}
 };}
 let S=load();
 // ─── AUTO-MIGRATIONS (run once on load) ───────────────────────────────────────
@@ -625,7 +642,7 @@ function restoreTimerBar(){
   const ra=document.getElementById('tbar-acts-rest');
   const sa=document.getElementById('tbar-acts-sw');
   if(SW.on||SW.elapsed>0){
-    tb.classList.add('vis');
+    tb.classList.add('vis');tb.classList.add('sw-mode');
     if(tl)tl.textContent='Stopwatch';
     if(pw)pw.style.display='none';
     if(ra)ra.style.display='none';
@@ -634,6 +651,7 @@ function restoreTimerBar(){
     if(btn)btn.textContent=SW.on?'Stop':'Start';
     swRenderDisplay();
   }else if(TM.on&&TM.end>Date.now()){
+    tb.classList.remove('sw-mode');
     tb.classList.add('vis');
     if(tl)tl.textContent=TM.lbl||'Rest Timer';
     tickTM();
@@ -646,7 +664,7 @@ function swShow(){
   const tb=document.getElementById('tbar');
   const tl=document.getElementById('tl');
   const pw=document.getElementById('tprogwrap');
-  if(tb)tb.classList.add('vis');
+  if(tb){tb.classList.add('vis');tb.classList.add('sw-mode');}
   if(tl)tl.textContent='Stopwatch';
   if(pw)pw.style.display='none';
   const restActs=document.getElementById('tbar-acts-rest');
@@ -671,7 +689,7 @@ function swRenderDisplay(){
   const td=document.getElementById('td');if(!td)return;
   const ms=Math.max(0,SW.on?(Date.now()-SW.startEpoch):SW.elapsed);
   td.innerHTML=swFmt(ms)+'<span class="sw-ms">.'+swFmtMs(ms)+'</span>';
-  td.className='tbar-num';
+  td.className='tbar-num'+(ms>=3600000?' long':'');
 }
 function swToggle(){
   const btn=document.getElementById('sw-toggle-btn');
@@ -706,7 +724,7 @@ function swClose(){
   swStopLoop();
   releaseWakeLock();stopKeepAlive();
   const tb=document.getElementById('tbar');
-  if(tb)tb.classList.remove('vis');
+  if(tb){tb.classList.remove('vis');tb.classList.remove('sw-mode');}
   const pw=document.getElementById('tprogwrap');
   if(pw)pw.style.display='';
   const restActs=document.getElementById('tbar-acts-rest');
@@ -814,6 +832,7 @@ function startTimer(secs,lbl){
   (TM._oscillators||[]).forEach(o=>{try{o.stop(0);}catch(e){}});
   TM={on:true,end:Date.now()+secs*1000,dur:secs,lbl,iv:null,_t20:null,_t10:null,_tvib:null,_tvend:null,_speechPoke:null,_oscillators:[]};
   if(_tbarHideTO){clearTimeout(_tbarHideTO);_tbarHideTO=null;}
+  {const tbx=document.getElementById('tbar');if(tbx)tbx.classList.remove('sw-mode');}
   // Stopwatch and rest timer share the bottom bar — taking over means shutting the
   // stopwatch down and restoring the rest-timer controls it had swapped out.
   if(SW.on||SW.elapsed>0){swClose();}
@@ -868,8 +887,27 @@ function stopT(){
   releaseWakeLock();stopKeepAlive();
   const tb=document.getElementById('tbar');if(tb)tb.classList.remove('vis');
 }
-function updRestDefault(cid,w,d,eid,v){const ex=gEx(cid,w,d,eid);if(!ex)return;ex.restDefault=v;save();}
-function startRest(cid,w,d,eid,si){const ex=gEx(cid,w,d,eid);if(!ex||!ex.sets[si])return;startTimer(parseRest(ex.sets[si].rest||ex.restDefault)||S.defRest||120,ex.name);}
+function updRestDefault(cid,w,d,eid,v){const ex=gEx(cid,w,d,eid);if(!ex)return;ex.restDefault=v;save();refreshRestBtns(ex);}
+// How long a Rest press will actually run: the set's rest field, else the exercise's
+// default rest, else the app default. Every Rest button label uses this same rule.
+function restSecs(ex,s){return parseRest((s&&s.rest)||ex.restDefault)||S.defRest||120;}
+function restLbl(ex,s){return 'Rest · '+fmtS(restSecs(ex,s));}
+function trmRestLbl(ex,goalReached){return 'Rest '+fmtS(ex.trmRest||60)+(goalReached?' + Add Bonus Set':' + Next Set');}
+function refreshRestBtns(ex){
+  // Labels are drawn when the card renders and typing doesn't redraw it (that would
+  // steal the keyboard) — so re-label this exercise's buttons in place.
+  (ex.sets||[]).forEach((s,si)=>{
+    const el=document.getElementById('rb-t-'+ex.id+'-'+si);if(el)el.textContent=restLbl(ex,s);
+  });
+  const ss=document.getElementById('rb-t-'+ex.id+'-ss');
+  if(ss&&ex.sets&&ex.sets.length)ss.textContent=restLbl(ex,ex.sets[ex.sets.length-1]);
+}
+function refreshTRMBtn(ex){
+  const el=document.getElementById('rb-t-'+ex.id+'-trm');if(!el)return;
+  const done=(ex.sets||[]).reduce((t,s)=>t+(parseFloat(s.reps)||0),0);
+  el.textContent=trmRestLbl(ex,done>=(ex.repGoal||100));
+}
+function startRest(cid,w,d,eid,si){const ex=gEx(cid,w,d,eid);if(!ex||!ex.sets[si])return;startTimer(restSecs(ex,ex.sets[si]),ex.name);}
 function upd(cid,w,d,eid,si,f,v){
   const ex=gEx(cid,w,d,eid);if(!ex||!ex.sets[si])return;
   const s=ex.sets[si];
@@ -890,6 +928,7 @@ function upd(cid,w,d,eid,si,f,v){
     }
   }
   save();
+  if(f==='rest')refreshRestBtns(ex);
   if(f==='weight'||f==='reps')refreshOrm(cid,w,d,eid);
 }
 function quickTimer(s){startTimer(s,'Quick Rest');}
@@ -2912,6 +2951,10 @@ function togDone(cid,w,d){
   const c=S.cycles.find(x=>x.id===cid);if(!c)return;
   const s=c.sessions.find(s=>s.week===w&&s.day===d);if(!s)return;
   saveUndo(s.done?'Mark undone':'Mark done');s.done=!s.done;if(s.done)s.missed=false;save();rv();
+  if(s.done&&s.type==='ruck'&&!(s.ruckData&&s.ruckData.date)){
+    if(!s.ruckData)s.ruckData={weight:'',distance:'',duration:'',notes:'',equipment:''};
+    s.ruckData.date=rkToday();save();
+  }
   if(s.done){flashDone(cid,w,d);playDoneTone();maybeAskWeekBackup(cid,w);}
 }
 function showCycleCompleteReminder(cycleName){
@@ -3191,7 +3234,7 @@ function moveBtns(ex,sess,cid){
 }
 // ─── TOTAL REP METHOD (as few sets as possible to hit a rep goal) ───────────
 function updTRMGoal(cid,w,d,eid,v){const ex=gEx(cid,w,d,eid);if(!ex)return;ex.repGoal=parseInt(v)||100;save();}
-function updTRMRest(cid,w,d,eid,v){const ex=gEx(cid,w,d,eid);if(!ex)return;ex.trmRest=parseInt(v)||60;save();}
+function updTRMRest(cid,w,d,eid,v){const ex=gEx(cid,w,d,eid);if(!ex)return;ex.trmRest=parseInt(v)||60;save();refreshTRMBtn(ex);}
 function updTRMField(cid,w,d,eid,f,v){
   const ex=gEx(cid,w,d,eid);if(!ex)return;
   const idMap={trmWeight:'-trmweight',trmEquipment:'-trmequipment',trmNotes:'-trmnotes'};
@@ -3354,7 +3397,7 @@ function rTRMEx(ex,sess,cid,locked){
     </div>`;
     // Rest + Next Set — always available; label changes after goal
     h+=`<button class="rest-btn" style="width:100%;margin-top:4px${goalReached?';border-color:var(--g);color:var(--g2)':''}" onclick="startTRMRest('${cid}',${sess.week},${sess.day},'${ex.id}')">
-      ${ICON_HOURGLASS_SM}${goalReached?`Rest ${fmtS(rest)} + Add Bonus Set`:`Rest ${fmtS(rest)} + Next Set`}
+      ${ICON_HOURGLASS_SM}<span id="rb-t-${ex.id}-trm">${trmRestLbl(ex,goalReached)}</span>
     </button>`;
     // Remove button
     const pending=exDelPending[ex.id];
@@ -3439,7 +3482,7 @@ function rEx(ex,sess,cid,locked){
       </div>
       <div style="display:flex;gap:6px;margin-top:8px">
         <button class="rest-btn" style="flex:1;margin-top:0" onclick="startRest('${cid}',${sess.week},${sess.day},'${ex.id}',${si})">
-          ${ICON_HOURGLASS_SM}Rest · ${s.rest||fmtS(S.defRest||60)}
+          ${ICON_HOURGLASS_SM}<span id="rb-t-${ex.id}-${si}">${restLbl(ex,s)}</span>
         </button>
         ${!s.failed?`<button class="pr-btn ${s.prId?'btnon':''}" title="${s.prId?'Remove PR':'Log as PR'}" onclick="logSetAsPR('${ex.name}','${cid}',${sess.week},${sess.day},'${ex.id}',${si})">🏆</button>`:''}
         <button class="fail-btn ${s.failed?'on':''}" onclick="toggleFail('${cid}',${sess.week},${sess.day},'${ex.id}',${si})">
@@ -3561,10 +3604,10 @@ function rSSEx(ex,sess,cid,locked){
     </div>`;
   });
   const lastSa=ex.sets[ex.sets.length-1];
-  const lastRest=lastSa?.rest?fmtS(parseInt(lastSa.rest)||parseRest(lastSa.rest)):fmtS(S.defRest||60);
+  const lastRest=fmtS(restSecs(ex,lastSa));
   const allFailed=ex.sets.length>0&&ex.sets.every(s=>s.failed);
   h+=`<div style="display:flex;gap:6px;margin-top:8px">
-    <button class="rest-btn" style="flex:1;margin-top:0" onclick="startRest('${cid}',${sess.week},${sess.day},'${ex.id}',${ex.sets.length-1})">${ICON_HOURGLASS_SM}Rest · ${lastRest}</button>
+    <button class="rest-btn" style="flex:1;margin-top:0" onclick="startRest('${cid}',${sess.week},${sess.day},'${ex.id}',${ex.sets.length-1})">${ICON_HOURGLASS_SM}<span id="rb-t-${ex.id}-ss">Rest · ${lastRest}</span></button>
     <button class="pr-btn" title="Log A as PR" onclick="logSetAsPR('${ex.name}','${cid}',${sess.week},${sess.day},'${ex.id}',${ex.sets.length-1})">🏆</button>
   </div>
   <button class="btn btns" style="width:100%;margin-top:8px;${allFailed?'color:#e06060;border-color:#c04040':''}" onclick="toggleSSFail('${cid}',${sess.week},${sess.day},'${ex.id}')">
@@ -3914,8 +3957,8 @@ function parseDuration(str){
   if(!str)return 0;
   str=String(str).trim().toLowerCase();
   if(str.includes(':')){const p=str.split(':');return(parseInt(p[0])||0)*60+(parseInt(p[1])||0);}
-  const hM=str.match(/(\d+(?:\.\d+)?)\s*h/),mM=str.match(/(\d+(?:\.\d+)?)\s*m/);
-  if(hM||mM)return(hM?parseFloat(hM[1])*60:0)+(mM?parseFloat(mM[1]):0);
+  const hM=str.match(/(\d+(?:\.\d+)?)\s*h/),mM=str.match(/(\d+(?:\.\d+)?)\s*m/),sM=str.match(/(\d+(?:\.\d+)?)\s*s/);
+  if(hM||mM||sM)return(hM?parseFloat(hM[1])*60:0)+(mM?parseFloat(mM[1]):0)+(sM?parseFloat(sM[1])/60:0);
   const n=parseFloat(str);
   return isNaN(n)?0:n;
 }
@@ -3954,94 +3997,321 @@ function stCycle(el,cyc){
   }
   el.innerHTML=`<div class="card" style="padding:10px">${rows}</div>`;
 }
-function setRuckZoom(v){S.ruckZoom=v;save();rv();}
-function stRuck(el,cyc,sibs){
-  const rucks=sibs.flatMap(c=>c.sessions.filter(s=>s.type==='ruck').map(s=>({
-    lbl:`C${c.cycleNumber||1}W${s.week+1}`,
-    isWild:!!s.isWildcard,day:s.day,
-    w:s.week+1,cyc:c.cycleNumber||1,
-    dist:parseFloat(s.ruckData?.distance)||0,
-    weight:parseFloat(s.ruckData?.weight)||0,dur:s.ruckData?.duration||'',
-    durMin:parseDuration(s.ruckData?.duration),notes:s.ruckData?.notes||''
-  })));
-  // Disambiguate when a week has more than one ruck (e.g. a wildcard ruck added
-  // alongside the normal scheduled one) — without this, both bars show the same
-  // "C1W1" label and the wildcard entry visually collides with the regular one.
-  const seenLbl={};
-  rucks.forEach(r=>{
-    const base=r.lbl;
-    seenLbl[base]=(seenLbl[base]||0)+1;
-    if(seenLbl[base]>1)r.lbl=`${base} D${r.day+1}`;
-    if(r.isWild)r.lbl+=' ⚡';
+// ─── RUCK PROGRESSION DASHBOARD ──────────────────────────────────────────────
+// Weekly combo chart (distance bars + inverted pace line), weekly heatmap, summary
+// stats, and an edit sheet. Reads/writes the same ruckData the Train-tab ruck card uses.
+const RK_TGT_MI=3.0,RK_TGT_MIN=60,RK_BLUE='#3b9cff';
+let _rkPts=[];
+function rkKg(w){const n=parseFloat(w)||0;return S.unit==='lbs'?n/2.20462:n;}            // pack weight → kg
+function rkDispW(kg){const n=S.unit==='lbs'?kg*2.20462:kg;return Math.round(n*10)/10;}     // kg → display unit
+function rkBase(){return S.ruckBaseKg>0?S.ruckBaseKg:43;}
+function rkMi(d){return S.ruckUnit==='km'?d/1.60934:d;}                                   // distance → miles
+function rkIso(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
+function rkToday(){return rkIso(new Date());}
+function rkDurMin(str){
+  let m=parseDuration(str);
+  // parseDuration reads "55:00" as 55 hours; no ruck lasts a day, so treat that as mm:ss
+  if(m>1440&&/^\s*\d+\s*:\s*\d+\s*$/.test(String(str))){const p=String(str).split(':');m=(parseInt(p[0])||0)+(parseInt(p[1])||0)/60;}
+  return m;
+}
+function rkFmtDur(min){
+  const t=Math.round(min*60),h=Math.floor(t/3600),m=Math.floor((t%3600)/60),s=t%60;
+  return h>0?h+':'+String(m).padStart(2,'0')+':'+String(s).padStart(2,'0'):m+':'+String(s).padStart(2,'0');
+}
+function rkFmtPace(pm){const t=Math.round(pm*60);return Math.floor(t/60)+':'+String(t%60).padStart(2,'0');}
+function rkDurStr(min){ // stored form, always readable by parseDuration
+  const t=Math.round(min*60),h=Math.floor(t/3600),m=Math.floor((t%3600)/60),s=t%60;
+  return[h?h+'h':'',m?m+'m':'',s?s+'s':''].filter(Boolean).join(' ')||'0m';
+}
+function rkApproxDate(c,s){
+  const m=String(c.startDate||'').match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if(!m)return null;
+  const d=new Date(+m[3],+m[2]-1,+m[1]);d.setDate(d.getDate()+s.week*7+Math.min(s.day,6));
+  return rkIso(d);
+}
+function rkFmtDate(iso,approx){
+  if(!iso)return'—';
+  const d=new Date(iso+'T00:00:00');if(isNaN(d))return'—';
+  return(approx?'~':'')+d.toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'});
+}
+function rkPoints(sibs){
+  const multi=sibs.length>1,out=[];
+  sibs.forEach(c=>{
+    const cn=c.cycleNumber||1,seen={};
+    c.sessions.filter(s=>s.type==='ruck').sort((a,b)=>a.week-b.week||a.day-b.day).forEach(s=>{
+      const r=s.ruckData||{};
+      const dist=parseFloat(r.distance)||0,durMin=rkDurMin(r.duration),wt=parseFloat(r.weight)||0,kg=rkKg(wt);
+      const hasData=dist>0||durMin>0;
+      const idx=seen[s.week]=(seen[s.week]===undefined?0:seen[s.week]+1);
+      const label=(multi?'C'+cn:'')+'W'+(s.week+1)+(idx>0?String.fromCharCode(97+idx):'')+(s.isWildcard?'⚡':'');
+      const approx=!r.date;
+      out.push({
+        key:c.id+'|'+s.week+'|'+s.day,cid:c.id,cn,week:s.week,day:s.day,wild:!!s.isWildcard,label,
+        hasData,dist,durMin,wt,kg,
+        mod:hasData&&wt>0&&Math.abs(kg-rkBase())>0.5,
+        pace:dist>0&&durMin>0?durMin/dist:0,
+        met:rkMi(dist)>=RK_TGT_MI-0.005&&durMin>=RK_TGT_MIN-0.0001,
+        work:wt*dist,
+        date:r.date||(hasData?rkApproxDate(c,s):null),approx,
+        notes:r.notes||'',equipment:r.equipment||''
+      });
+    });
   });
-  const hD=rucks.some(r=>r.dist>0);
-  let chart='<div class="chart-empty">No ruck data logged yet</div>';
-  if(hD){
-    const zoom=S.ruckZoom!==false;
-    const STD_DIST=S.ruckUnit==='km'?3*1.60934:3;
-    const STD_WEIGHT=uw()==='lbs'?40*2.20462:40;
-    const STD_DUR=60;
-    const W=Math.max(260,rucks.length*100),H=160,bw=Math.min(46,(W/rucks.length)-12),cH=118,pT=16,pB=26;
-    // Zoomed: each metric gets its own axis spanning just its logged range (plus padding),
-    // so small differences are visible. From zero: bars start at 0 against the shared
-    // 3mi / 40kg / 1hr reference, stretched if a ruck exceeds it (no more clipping).
-    const zoomDom=vals=>{
-      const v=vals.filter(x=>x>0);if(!v.length)return null;
-      const mn=Math.min(...v),mx=Math.max(...v),pad=mx>mn?(mx-mn)*0.18:mx*0.1;
-      return{lo:Math.max(0,mn-pad),hi:mx+pad,mn,mx};
-    };
-    const dDom=zoomDom(rucks.map(r=>r.dist)),wDom=zoomDom(rucks.map(r=>r.weight)),tDom=zoomDom(rucks.map(r=>r.durMin));
-    const maxOf=a=>Math.max(0,...a);
-    const refD=Math.max(STD_DIST,maxOf(rucks.map(r=>r.dist))),refW=Math.max(STD_WEIGHT,maxOf(rucks.map(r=>r.weight))),refT=Math.max(STD_DUR,maxOf(rucks.map(r=>r.durMin)));
-    const barH=(val,dom,ref)=>{
-      if(!(val>0))return 0;
-      if(zoom&&dom)return Math.max(6,Math.min(cH,(val-dom.lo)/(dom.hi-dom.lo)*cH));
-      return Math.max(2,Math.min(cH,val/ref*cH));
-    };
-    const bars=rucks.map((r,i)=>{
-      const dh=barH(r.dist,dDom,refD),wh=barH(r.weight,wDom,refW),durH=barH(r.durMin,tDom,refT);
-      const x=i*(W/rucks.length)+(W/rucks.length-bw)/2;
-      const seg=bw/3;
-      return`<g>
-        ${dh>0?`<rect x="${x.toFixed(1)}" y="${(pT+cH-dh).toFixed(1)}" width="${(seg*.62).toFixed(1)}" height="${dh.toFixed(1)}" fill="var(--gd)" rx="2"/>`:''}
-        ${wh>0?`<rect x="${(x+seg).toFixed(1)}" y="${(pT+cH-wh).toFixed(1)}" width="${(seg*.62).toFixed(1)}" height="${wh.toFixed(1)}" fill="var(--bg5)" rx="2"/>`:''}
-        ${durH>0?`<rect x="${(x+seg*2).toFixed(1)}" y="${(pT+cH-durH).toFixed(1)}" width="${(seg*.62).toFixed(1)}" height="${durH.toFixed(1)}" fill="var(--green)" rx="2"/>`:''}
-        ${r.dist>0?`<text x="${(x+seg*.31).toFixed(1)}" y="${(pT+cH-dh-4).toFixed(1)}" fill="var(--g)" font-size="8" text-anchor="middle" font-family="Barlow Condensed">${r.dist}${ruDist()}</text>`:''}
-        ${r.weight>0?`<text x="${(x+seg*1.31).toFixed(1)}" y="${(pT+cH-wh-4).toFixed(1)}" fill="var(--t2)" font-size="8" text-anchor="middle" font-family="Barlow Condensed">${r.weight}${uw()}</text>`:''}
-        ${r.durMin>0?`<text x="${(x+seg*2.31).toFixed(1)}" y="${(pT+cH-durH-4).toFixed(1)}" fill="var(--green)" font-size="8" text-anchor="middle" font-family="Barlow Condensed">${r.dur}</text>`:''}
-        <text x="${(x+bw/2).toFixed(1)}" y="${(H-pB+12).toFixed(1)}" fill="var(--t2)" font-size="9" text-anchor="middle" font-family="Barlow Condensed">${r.lbl}</text>
-      </g>`;
-    }).join('');
-    const fmtN=n=>Math.round(n*10)/10;
-    const toggleHtml=`<div class="fbet mb8"><div class="lbl" style="margin-bottom:0">Ruck Trends</div>
-      <div class="tgg" style="width:auto"><button class="tgo ${zoom?'on':''}" onclick="setRuckZoom(true)">Zoomed</button><button class="tgo ${!zoom?'on':''}" onclick="setRuckZoom(false)">From zero</button></div></div>`;
-    const scaleNote=zoom
-      ?'Zoomed to your range — '+[dDom?`distance ${fmtN(dDom.mn)}–${fmtN(dDom.mx)}${ruDist()}`:'',wDom?`weight ${fmtN(wDom.mn)}–${fmtN(wDom.mx)}${uw()}`:'',tDom?`time ${Math.round(tDom.mn)}–${Math.round(tDom.mx)}min`:''].filter(Boolean).join(' · ')+'. Each metric has its own scale: bar height shows the difference between rucks, not absolute size.'
-      :`Bars start at zero · even at ${fmtN(STD_DIST)}${ruDist()} · ${Math.round(STD_WEIGHT)}${uw()} · 1hr`;
-    chart=`${toggleHtml}<div class="scrollx"><svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" style="display:block">
-      <line x1="0" y1="${pT+cH}" x2="${W}" y2="${pT+cH}" stroke="var(--b)" stroke-width="1"/>${bars}
-    </svg></div>
-    <div style="display:flex;gap:16px;margin-top:8px;flex-wrap:wrap">
-      <div style="display:flex;gap:4px;align-items:center"><div style="width:10px;height:10px;background:var(--gd);border-radius:2px"></div><span style="font-size:11px;color:var(--t2);font-family:'Barlow Condensed'">Distance</span></div>
-      <div style="display:flex;gap:4px;align-items:center"><div style="width:10px;height:10px;background:var(--bg5);border-radius:2px"></div><span style="font-size:11px;color:var(--t2);font-family:'Barlow Condensed'">Weight</span></div>
-      <div style="display:flex;gap:4px;align-items:center"><div style="width:10px;height:10px;background:var(--green);border-radius:2px"></div><span style="font-size:11px;color:var(--t2);font-family:'Barlow Condensed'">Duration</span></div>
-    </div>
-    <div style="font-size:10px;color:var(--t2);font-family:var(--fn);margin-top:6px;line-height:1.5">${scaleNote}</div>`;
+  return out;
+}
+function rkStats(pts){
+  const lg=pts.filter(p=>p.hasData);
+  const withPace=lg.filter(p=>p.pace>0);
+  const dsum=withPace.reduce((t,p)=>t+p.dist,0),msum=withPace.reduce((t,p)=>t+p.durMin,0);
+  let last=-1;pts.forEach((p,i)=>{if(p.hasData)last=i;});
+  let cur=0;for(let i=last;i>=0;i--){if(pts[i].met)cur++;else break;}
+  let best=0,run=0;pts.forEach(p=>{if(p.met){run++;best=Math.max(best,run);}else run=0;});
+  return{avgPace:dsum>0?msum/dsum:0,work:lg.reduce((t,p)=>t+p.work,0),cur,best,logged:lg.length,total:pts.length};
+}
+function rkAxis(pts){
+  // Working range for the distance bars: tight by default, widened only if a ruck falls outside it
+  const km=S.ruckUnit==='km',step=km?1:0.5;
+  let lo=km?3:2,hi=km?7:4.5;
+  const ds=pts.filter(p=>p.dist>0).map(p=>p.dist);
+  if(ds.length){lo=Math.min(lo,Math.floor((Math.min(...ds)-step/2)/step)*step);hi=Math.max(hi,Math.ceil((Math.max(...ds)+step/2)/step)*step);}
+  return{lo:Math.max(0,lo),hi,step,km};
+}
+function rkChart(pts){
+  const n=pts.length,ax=rkAxis(pts),{lo,hi,step,km}=ax;
+  const W=Math.max(360,n*46+82),H=236,padL=36,padR=46,padT=34,padB=28,plotW=W-padL-padR,plotH=H-padT-padB,colW=plotW/n,bw=Math.min(30,colW*0.6);
+  const bottom=padT+plotH,yD=d=>padT+plotH*(1-(Math.min(hi,Math.max(lo,d))-lo)/(hi-lo));
+  const ps=pts.filter(p=>p.pace>0).map(p=>p.pace);
+  let pLo=0,pHi=1;
+  if(ps.length){const mn=Math.min(...ps),mx=Math.max(...ps),pad=Math.max(0.5,(mx-mn)*0.25);pLo=mn-pad;pHi=mx+pad;if(mx===mn){pLo=mn-1;pHi=mx+1;}}
+  const yP=p=>padT+plotH*((p-pLo)/(pHi-pLo)); // faster (smaller) pace sits higher
+  const cx=i=>padL+colW*(i+0.5);
+  let grid='';
+  for(let v=lo;v<=hi+1e-6;v=Math.round((v+step)*100)/100){
+    const y=yD(v);
+    grid+=`<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W-padR}" y2="${y.toFixed(1)}" stroke="var(--b)" stroke-width="1" opacity=".55"/>`+
+      `<text x="${padL-6}" y="${(y+3).toFixed(1)}" fill="var(--t2)" font-size="9" text-anchor="end" font-family="Barlow Condensed,sans-serif">${v.toFixed(km?0:1)}</text>`;
   }
-  el.innerHTML=`<div class="card">${chart}</div>
-  ${rucks.filter(r=>r.dist||r.weight).map(r=>`<div class="card-i fbet">
-    <div>
-      <div style="font-family:var(--fn);font-size:16px;font-weight:800;color:var(--g2)">${r.lbl}</div>
-      <div style="font-size:11px;color:var(--t2);font-family:var(--fn);margin-top:2px">Week ${r.w} · Cycle ${r.cyc}</div>
+  let paceAxis='';
+  if(ps.length)[0,0.5,1].forEach(f=>{
+    const pv=pLo+(pHi-pLo)*f,y=yP(pv);
+    paceAxis+=`<text x="${W-padR+6}" y="${(y+3).toFixed(1)}" fill="${RK_BLUE}" font-size="9" opacity=".85" font-family="Barlow Condensed,sans-serif">${rkFmtPace(pv)}</text>`;
+  });
+  const TD=RK_TGT_MI*(km?1.60934:1);
+  const tgt=(TD>=lo&&TD<=hi)?`<line x1="${padL}" y1="${yD(TD).toFixed(1)}" x2="${W-padR}" y2="${yD(TD).toFixed(1)}" stroke="var(--g)" stroke-width="1.2" stroke-dasharray="5 4" opacity=".75"/>`+
+    `<text x="${W-padR-2}" y="${(yD(TD)-4).toFixed(1)}" fill="var(--g)" font-size="9" text-anchor="end" opacity=".9" font-family="Barlow Condensed,sans-serif">${TD.toFixed(1)}${ruDist()} · ${RK_TGT_MIN} min target</text>`:'';
+  let bars='',pills='',xl='',dots='',hit='',path='',seg=[];
+  pts.forEach((p,i)=>{
+    const x=cx(i);
+    if(p.dist>0){
+      const y=yD(p.dist),h=Math.max(3,bottom-y);
+      bars+=`<rect x="${(x-bw/2).toFixed(1)}" y="${(bottom-h).toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" rx="3" fill="${p.met?'rgba(201,168,76,.34)':'rgba(58,96,150,.42)'}"/>`;
+    }else if(!p.hasData){
+      bars+=`<circle cx="${x.toFixed(1)}" cy="${(bottom-8).toFixed(1)}" r="3.5" fill="none" stroke="var(--b2)" stroke-dasharray="2 2"/>`;
+    }
+    if(p.mod){
+      const t=rkDispW(p.kg)+uw(),w=Math.max(34,t.length*5.6+12);
+      pills+=`<rect x="${(x-w/2).toFixed(1)}" y="6" width="${w.toFixed(1)}" height="15" rx="7.5" fill="rgba(201,168,76,.16)" stroke="var(--g)" stroke-width="1"/>`+
+        `<text x="${x.toFixed(1)}" y="16.5" fill="var(--g2)" font-size="9" font-weight="700" text-anchor="middle" font-family="Barlow Condensed,sans-serif">${t}</text>`;
+    }
+    if(p.pace>0){seg.push([x,yP(p.pace)]);dots+=`<circle cx="${x.toFixed(1)}" cy="${yP(p.pace).toFixed(1)}" r="4.5" fill="${RK_BLUE}" stroke="var(--bg2)" stroke-width="1.5"/>`;}
+    else if(seg.length){path+=rkPath(seg);seg=[];}
+    xl+=`<text x="${x.toFixed(1)}" y="${H-9}" fill="${p.hasData?'var(--t2)':'var(--t3)'}" font-size="${n>16?8:9}" text-anchor="middle" font-family="Barlow Condensed,sans-serif">${p.label}</text>`;
+    hit+=`<rect class="rk-hit" x="${(padL+colW*i).toFixed(1)}" y="0" width="${colW.toFixed(1)}" height="${H-12}" fill="transparent" onclick="rkTip(event,'${p.key}','rk-chartwrap')" onpointerenter="if(event.pointerType==='mouse')rkTip(event,'${p.key}','rk-chartwrap')"/>`;
+  });
+  if(seg.length)path+=rkPath(seg);
+  const legend=`<div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:8px;font-family:var(--fn);font-size:11px;color:var(--t2)">
+    <span><i style="display:inline-block;width:10px;height:10px;border-radius:2px;background:rgba(58,96,150,.6);vertical-align:-1px"></i> Distance</span>
+    <span><i style="display:inline-block;width:10px;height:10px;border-radius:2px;background:rgba(201,168,76,.5);vertical-align:-1px"></i> Target met</span>
+    <span><i style="display:inline-block;width:14px;height:3px;border-radius:2px;background:${RK_BLUE};vertical-align:3px"></i> Pace (faster ↑)</span>
+    <span><i style="display:inline-block;width:14px;border-top:1.5px dashed var(--g);vertical-align:3px"></i> ${TD.toFixed(1)}${ruDist()} · ${RK_TGT_MIN} min</span>
+    <span><i style="display:inline-block;width:14px;height:9px;border-radius:5px;border:1px solid var(--g);background:rgba(201,168,76,.16);vertical-align:-1px"></i> Pack ≠ ${rkDispW(rkBase())}${uw()}</span></div>`;
+  return`<div class="scrollx" id="rk-scroll"><div id="rk-chartwrap" style="position:relative;width:${W}px">
+    <svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" style="display:block">
+      ${grid}${tgt}${bars}${path?`<path d="${path}" fill="none" stroke="${RK_BLUE}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>`:''}${dots}${pills}${paceAxis}${xl}
+      <text x="${padL-6}" y="${padT-10}" fill="var(--t2)" font-size="9" text-anchor="end" font-family="Barlow Condensed,sans-serif">${ruDist()}</text>
+      <text x="${W-padR+6}" y="${padT-10}" fill="${RK_BLUE}" font-size="9" opacity=".85" font-family="Barlow Condensed,sans-serif">/${ruDist()}</text>
+      ${hit}
+    </svg>
+    <div id="tip-rk-chartwrap" class="rk-tip" style="display:none"></div>
+  </div></div>${legend}`;
+}
+function rkPath(seg){return seg.map((q,i)=>(i?'L':'M')+q[0].toFixed(1)+','+q[1].toFixed(1)).join(' ');}
+function rkHeat(pts){
+  const lg=pts.filter(p=>p.dist>0);
+  const dmin=lg.length?Math.min(...lg.map(p=>p.dist)):0,dmax=lg.length?Math.max(...lg.map(p=>p.dist)):0;
+  const sp=pts.filter(p=>p.pace>0).map(p=>1/p.pace),smin=sp.length?Math.min(...sp):0,smax=sp.length?Math.max(...sp):0;
+  const groups=[];pts.forEach(p=>{let g=groups.find(x=>x.cn===p.cn);if(!g){g={cn:p.cn,list:[]};groups.push(g);}g.list.push(p);});
+  const multi=groups.length>1;
+  const node=p=>{
+    let inner;
+    if(p.dist>0){
+      const r=6+(dmax>dmin?(p.dist-dmin)/(dmax-dmin)*9:4.5);
+      const a=p.pace>0?(smax>smin?0.3+0.7*((1/p.pace)-smin)/(smax-smin):0.7):0.45;
+      inner=(p.mod?`<circle cx="20" cy="20" r="${(r+3.5).toFixed(1)}" fill="none" stroke="var(--g)" stroke-width="2"/>`:'')+
+        `<circle cx="20" cy="20" r="${r.toFixed(1)}" fill="rgba(59,156,255,${a.toFixed(2)})"/>`;
+    }else inner=`<circle cx="20" cy="20" r="3.5" fill="none" stroke="var(--b2)" stroke-dasharray="2 2"/>`;
+    return`<div class="hm-node" onclick="rkTip(event,'${p.key}','rk-heatwrap')"><svg width="40" height="40" viewBox="0 0 40 40">${inner}</svg><div class="hm-lbl">${p.label}</div></div>`;
+  };
+  return`<div id="rk-heatwrap" style="position:relative">
+    ${groups.map(g=>`<div style="display:flex;align-items:flex-start;gap:6px;margin-bottom:6px">${multi?`<div class="hm-cyc">C${g.cn}</div>`:''}<div style="display:flex;flex-wrap:wrap;gap:2px 4px;flex:1">${g.list.map(node).join('')}</div></div>`).join('')}
+    <div id="tip-rk-heatwrap" class="rk-tip" style="display:none"></div></div>
+    <div style="font-family:var(--fn);font-size:11px;color:var(--t2);margin-top:6px;line-height:1.5">Size = distance · Brightness = pace · Gold ring = pack ≠ ${rkDispW(rkBase())}${uw()}</div>`;
+}
+function rkTipHtml(p){
+  const row=(k,v)=>`<div style="display:flex;justify-content:space-between;gap:8px;font-size:12px;line-height:1.75"><span style="color:var(--t2)">${k}</span><b style="color:var(--t);font-family:var(--fn);font-weight:700">${v}</b></div>`;
+  const head=`<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px"><div style="font-family:var(--fn);font-size:14px;font-weight:800;color:var(--g2)">${p.label}</div><span onclick="rkHideTips()" style="cursor:pointer;color:var(--t2);padding:0 4px">✕</span></div>`;
+  if(!p.hasData)return head+`<div style="font-size:12px;color:var(--t2);margin-bottom:8px">Not logged yet</div><button class="btn btns" style="width:100%" onclick="rkEdit('${p.key}')">＋ Log this ruck</button>`;
+  const dist=Math.round(p.dist*100)/100;
+  return head+row('Date',rkFmtDate(p.date,p.approx))+row('Distance',dist+ruDist())+row('Duration',p.durMin>0?rkFmtDur(p.durMin):'—')+
+    row('Pace',p.pace>0?rkFmtPace(p.pace)+'/'+ruDist():'—')+row('Weight',p.wt>0?(Math.round(p.wt*10)/10)+' '+uw():'—')+
+    row('Workload',p.wt>0&&p.dist>0?Math.round(p.work).toLocaleString('en-GB')+' '+uw()+'-'+ruDist():'—')+
+    `<button class="btn btns" style="width:100%;margin-top:8px" onclick="rkEdit('${p.key}')">✎ Edit</button>`;
+}
+function rkTip(ev,key,hostId){
+  const p=_rkPts.find(x=>x.key===key),host=document.getElementById(hostId),tip=document.getElementById('tip-'+hostId);
+  if(!p||!host||!tip)return;
+  tip.innerHTML=rkTipHtml(p);tip.dataset.key=key;tip.style.display='block';
+  const t=ev&&ev.currentTarget;
+  if(t&&t.getBoundingClientRect){
+    const r=t.getBoundingClientRect(),h=host.getBoundingClientRect(),cxp=r.left-h.left+r.width/2;
+    tip.style.left=Math.max(4,Math.min(h.width-194,cxp-95))+'px';
+    tip.style.top=(hostId==='rk-chartwrap'?34:Math.max(0,r.bottom-h.top+6))+'px';
+  }
+}
+function rkHideTips(){document.querySelectorAll('.rk-tip').forEach(t=>{t.style.display='none';t.dataset.key='';});}
+document.addEventListener('click',e=>{
+  const t=e.target;
+  if(t&&t.closest&&(t.closest('.rk-hit')||t.closest('.rk-tip')||t.closest('.hm-node')))return;
+  rkHideTips();
+});
+// ── sheets: edit/log a ruck, change the baseline pack weight ──
+function rkClose(){document.getElementById('rk-edit')?.remove();}
+function rkSheet(inner){
+  rkClose();
+  const el=document.createElement('div');
+  el.id='rk-edit';
+  el.style.cssText='position:fixed;inset:0;z-index:9996;background:rgba(0,0,0,.75);display:flex;align-items:flex-end;justify-content:center';
+  el.onclick=rkClose;
+  el.innerHTML=`<div class="swsh" style="width:100%;max-width:420px" onclick="event.stopPropagation()"><div class="sw-hdl"></div>${inner}</div>`;
+  document.body.appendChild(el);
+}
+function rkFind(key){
+  const[cid,w,d]=String(key).split('|'),cyc=S.cycles.find(c=>c.id===cid);if(!cyc)return null;
+  const s=cyc.sessions.find(x=>x.type==='ruck'&&x.week===+w&&x.day===+d);
+  return s?{cyc,s}:null;
+}
+function rkEdit(key){
+  const f=rkFind(key);if(!f)return;
+  const{cyc,s}=f,r=s.ruckData||{},dist=parseFloat(r.distance)||0,dur=rkDurMin(r.duration),has=dist>0||dur>0;
+  const t=Math.round(dur*60),mins=Math.floor(t/60),secs=t%60;
+  const wt=parseFloat(r.weight)>0?r.weight:rkDispW(rkBase());
+  const date=r.date||(has?rkApproxDate(cyc,s):null)||rkToday();
+  // Don't rely on the render-time cache: the slot may have been created a moment ago
+  const p=_rkPts.find(x=>x.key===key)||rkPoints(siblingCycles(cyc.id)).find(x=>x.key===key);
+  rkSheet(`<div class="fbet mb8"><div class="lbl">${has?'Edit':'Log'} Ruck · ${p?p.label:'W'+(s.week+1)}</div><button class="tba xbtn" onclick="rkClose()">✕</button></div>
+    <div class="lbl mb4">Date</div>
+    <input id="rk-f-date" class="ins mb8" type="date" value="${date}">
+    <div style="display:flex;gap:8px;margin-bottom:8px">
+      <div class="sf" style="flex:1"><label>Weight (${uw()})</label><input id="rk-f-wt" type="number" inputmode="decimal" value="${escA(wt)}" oninput="rkPreview()"></div>
+      <div class="sf" style="flex:1"><label>Distance (${ruDist()})</label><input id="rk-f-dist" type="number" inputmode="decimal" value="${dist||''}" placeholder="${RK_TGT_MI*(S.ruckUnit==='km'?1.60934:1)>=10?'5.0':'3.0'}" oninput="rkPreview()"></div>
     </div>
-    <div>
-      <div style="font-family:var(--fn);font-size:13px;color:var(--t2)">${r.dur}</div>
-      <div class="fwrap mt8">
-        ${r.dist?`<span class="bdg bruck">${r.dist}${ruDist()}</span>`:''}
-        ${r.weight?`<span class="bdg bgrip">${r.weight}${uw()}</span>`:''}
-      </div>
+    <div style="display:flex;gap:8px;margin-bottom:10px">
+      <div class="sf" style="flex:1"><label>Minutes</label><input id="rk-f-min" type="number" inputmode="numeric" value="${mins||''}" placeholder="${RK_TGT_MIN}" oninput="rkPreview()"></div>
+      <div class="sf" style="flex:1"><label>Seconds</label><input id="rk-f-sec" type="number" inputmode="numeric" value="${secs||''}" placeholder="0" oninput="rkPreview()"></div>
     </div>
-  </div>`).join('')||'<div class="chart-empty">Log ruck data in Training tab</div>'}`;
+    <div id="rk-prev" style="font-family:var(--fn);font-size:12px;color:var(--t2);line-height:1.6;min-height:38px;margin-bottom:10px"></div>
+    <div style="display:flex;gap:8px">
+      <button onclick="rkSave('${key}')" style="flex:2;height:44px;background:rgba(201,168,76,.1);border:1.5px solid rgba(201,168,76,.45);border-radius:8px;color:#c9a84c;font-family:var(--fn);font-size:14px;font-weight:800;cursor:pointer">Save</button>
+      <button onclick="rkClose()" style="flex:1;height:44px;background:#0c1828;border:1px solid #253d57;border-radius:8px;color:var(--t2);font-family:var(--fn);font-size:13px;font-weight:700;cursor:pointer">Cancel</button>
+    </div>`);
+  rkPreview();
+}
+function rkVals(){
+  const g=id=>{const e=document.getElementById(id);return e?e.value:'';};
+  const min=parseFloat(g('rk-f-min'))||0,sec=parseFloat(g('rk-f-sec'))||0;
+  return{date:g('rk-f-date'),wt:parseFloat(g('rk-f-wt'))||0,dist:parseFloat(g('rk-f-dist'))||0,min,sec,durMin:min+sec/60};
+}
+function rkPreview(){
+  const el=document.getElementById('rk-prev');if(!el)return;
+  const v=rkVals(),wt=v.wt>0?v.wt:rkDispW(rkBase());
+  if(!(v.dist>0)||!(v.durMin>0)){el.textContent='Enter distance and time to see pace and workload.';return;}
+  const miles=rkMi(v.dist),ok=miles>=RK_TGT_MI-0.005&&v.durMin>=RK_TGT_MIN-0.0001;
+  el.innerHTML=`Pace <b style="color:${RK_BLUE}">${rkFmtPace(v.durMin/v.dist)}/${ruDist()}</b> · Workload <b style="color:var(--g2)">${Math.round(wt*v.dist).toLocaleString('en-GB')} ${uw()}-${ruDist()}</b><br>`+
+    (ok?'<span style="color:var(--green)">✓ Meets the target</span>':`<span style="color:#e0a060">Target: ${RK_TGT_MI} mi · ${RK_TGT_MIN} min</span>`);
+}
+function rkSave(key){
+  const f=rkFind(key);if(!f)return;
+  const v=rkVals();
+  if(!(v.dist>0)&&!(v.durMin>0)){notify('Enter a distance or a time');return;}
+  if(v.sec<0||v.sec>=60||v.min<0){notify('Seconds must be 0–59');return;}
+  const{cyc,s}=f,wt=v.wt>0?v.wt:rkDispW(rkBase());
+  saveUndo('Edit ruck');
+  s.ruckData={...(s.ruckData||{weight:'',distance:'',duration:'',notes:'',equipment:''}),
+    weight:String(wt),distance:v.dist>0?String(Math.round(v.dist*100)/100):'',
+    duration:v.durMin>0?rkDurStr(v.durMin):'',date:v.date||rkToday()};
+  const newly=!s.done;
+  if(newly){s.done=true;s.missed=false;}
+  save();rkClose();rv();notify('Ruck saved');
+  if(newly)maybeAskWeekBackup(cyc.id,s.week);
+}
+function rkBaseSheet(){
+  rkSheet(`<div class="fbet mb8"><div class="lbl">Baseline pack weight</div><button class="tba xbtn" onclick="rkClose()">✕</button></div>
+    <div style="font-size:12px;color:var(--t2);line-height:1.6;margin-bottom:10px">Your standard load. Any ruck logged at a different weight gets a gold pill and ring. Individual rucks can still be changed without touching this.</div>
+    <div class="sf" style="margin-bottom:12px"><label>Weight (${uw()})</label><input id="rk-f-base" type="number" inputmode="decimal" value="${rkDispW(rkBase())}"></div>
+    <div style="display:flex;gap:8px">
+      <button onclick="rkSaveBase()" style="flex:2;height:44px;background:rgba(201,168,76,.1);border:1.5px solid rgba(201,168,76,.45);border-radius:8px;color:#c9a84c;font-family:var(--fn);font-size:14px;font-weight:800;cursor:pointer">Save</button>
+      <button onclick="rkClose()" style="flex:1;height:44px;background:#0c1828;border:1px solid #253d57;border-radius:8px;color:var(--t2);font-family:var(--fn);font-size:13px;font-weight:700;cursor:pointer">Cancel</button>
+    </div>`);
+}
+function rkSaveBase(){
+  const e=document.getElementById('rk-f-base'),n=parseFloat(e&&e.value);
+  if(!(n>0)){notify('Enter a weight');return;}
+  S.ruckBaseKg=Math.round(rkKg(n)*10)/10;save();rkClose();rv();notify('Baseline set to '+rkDispW(S.ruckBaseKg)+' '+uw());
+}
+function rkLogNext(){
+  const cyc=S.cycles.find(c=>c.id===S.cid);if(!cyc){notify('No active cycle selected');return;}
+  const free=cyc.sessions.filter(s=>s.type==='ruck').sort((a,b)=>a.week-b.week||a.day-b.day)
+    .find(s=>!(parseFloat(s.ruckData&&s.ruckData.distance)>0)&&!(rkDurMin(s.ruckData&&s.ruckData.duration)>0));
+  if(free){rkEdit(cyc.id+'|'+free.week+'|'+free.day);return;}
+  rkSheet(`<div class="fbet mb8"><div class="lbl">No ruck slots left</div><button class="tba xbtn" onclick="rkClose()">✕</button></div>
+    <div style="font-size:13px;color:var(--t2);line-height:1.6;margin-bottom:12px">Every ruck in this cycle is already logged. Add a one-off wildcard ruck to Week ${S.wk+1} and log it now?</div>
+    <div style="display:flex;gap:8px">
+      <button onclick="rkAddWildcard()" style="flex:2;height:44px;background:rgba(201,168,76,.1);border:1.5px solid rgba(201,168,76,.45);border-radius:8px;color:#c9a84c;font-family:var(--fn);font-size:14px;font-weight:800;cursor:pointer">⚡ Add &amp; log</button>
+      <button onclick="rkClose()" style="flex:1;height:44px;background:#0c1828;border:1px solid #253d57;border-radius:8px;color:var(--t2);font-family:var(--fn);font-size:13px;font-weight:700;cursor:pointer">Cancel</button>
+    </div>`);
+}
+function rkAddWildcard(){
+  const cyc=S.cycles.find(c=>c.id===S.cid);if(!cyc)return;
+  const w=S.wk,before=cyc.sessions.length;
+  addDayToWeek(cyc.id,w,'ruck',true);
+  const s=cyc.sessions.length>before?cyc.sessions[cyc.sessions.length-1]:null;
+  if(s)rkEdit(cyc.id+'|'+s.week+'|'+s.day);
+}
+function stRuck(el,cyc,sibs){
+  const pts=rkPoints(sibs);_rkPts=pts;
+  const st=rkStats(pts),base=rkDispW(rkBase());
+  if(!pts.length){el.innerHTML='<div class="card"><div class="chart-empty">No ruck sessions planned. Turn on the weekly ruck in the Plan tab.</div></div>';return;}
+  const card=(k,v,s,click)=>`<div class="rk-stat"${click?` onclick="${click}" style="cursor:pointer"`:''}><div class="k">${k}</div><div class="v">${v}</div><div class="s">${s}</div></div>`;
+  const logged=pts.filter(p=>p.hasData).slice().reverse();
+  el.innerHTML=`<div class="card">
+    <div class="fbet mb8"><div class="sect" style="margin-bottom:0">Ruck Progression</div>
+      <button class="rk-badge" onclick="rkBaseSheet()" title="Change baseline pack weight">${base} ${uw()} ✎</button></div>
+    <button class="btn btns" style="width:100%;color:var(--gd);border-color:var(--gdk);margin-bottom:10px" onclick="rkLogNext()">＋ Log this week's ruck</button>
+    <div class="rk-grid">
+      ${card('Baseline weight',base+' '+uw(),'tap to change','rkBaseSheet()')}
+      ${card('Average pace',st.avgPace>0?rkFmtPace(st.avgPace)+'/'+ruDist():'—','distance-weighted')}
+      ${card('Total workload',Math.round(st.work).toLocaleString('en-GB'),uw()+'-'+ruDist()+' · '+st.logged+' ruck'+(st.logged!==1?'s':''))}
+      ${card('Target streak',st.cur+' '+(st.cur===1?'week':'weeks'),'best '+st.best+' · ≥'+RK_TGT_MIN+' min &amp; ≥'+RK_TGT_MI+' mi')}
+    </div></div>
+  <div class="card"><div class="lbl mb8">Distance &amp; pace by week</div>${rkChart(pts)}</div>
+  <div class="card"><div class="lbl mb8">Weekly activity</div>${rkHeat(pts)}</div>
+  ${logged.length?`<div class="card"><div class="lbl mb8">Log</div>${logged.map(p=>`<div class="card-i fbet" style="cursor:pointer" onclick="rkEdit('${p.key}')">
+    <div><div style="font-family:var(--fn);font-size:16px;font-weight:800;color:var(--g2)">${p.label}</div>
+      <div style="font-size:11px;color:var(--t2);font-family:var(--fn);margin-top:2px">${rkFmtDate(p.date,p.approx)}</div></div>
+    <div style="text-align:right"><div style="font-family:var(--fn);font-size:13px;color:var(--t2)">${p.durMin>0?rkFmtDur(p.durMin):'—'}${p.pace>0?' · '+rkFmtPace(p.pace)+'/'+ruDist():''}</div>
+      <div class="fwrap mt8" style="justify-content:flex-end">${p.dist?`<span class="bdg bruck">${Math.round(p.dist*100)/100}${ruDist()}</span>`:''}${p.wt?`<span class="bdg bgrip"${p.mod?' style="border-color:var(--g)"':''}>${Math.round(p.wt*10)/10}${uw()}</span>`:''}</div>
+      ${p.notes?`<div style="font-size:11px;color:var(--t2);margin-top:4px">${escA(p.notes)}</div>`:''}</div></div>`).join('')}</div>`:''}`;
+  setTimeout(()=>{const sc=document.getElementById('rk-scroll');if(sc&&sc.scrollWidth>sc.clientWidth)sc.scrollLeft=sc.scrollWidth;},0);
 }
 function ormTrend(name){
   return S.cycles.map(c=>{
@@ -4574,7 +4844,7 @@ function setupPWA(){
   if('serviceWorker' in navigator){
     try{
       const swCode=`
-const CV='af-cache-v20';
+const CV='af-cache-v24';
 self.addEventListener('install',e=>{self.skipWaiting();});
 self.addEventListener('activate',e=>{e.waitUntil(Promise.all([self.clients.claim(),caches.keys().then(ks=>Promise.all(ks.map(k=>caches.delete(k))))]));});
 self.addEventListener('fetch',e=>{
