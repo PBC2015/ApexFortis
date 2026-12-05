@@ -139,6 +139,14 @@ body{color:var(--t);font-family:var(--fb);-webkit-font-smoothing:antialiased}
 .hm-node{display:flex;flex-direction:column;align-items:center;cursor:pointer;width:40px}
 .hm-lbl{font-family:var(--fn);font-size:9px;color:var(--t2);margin-top:-4px}
 .hm-cyc{font-family:var(--fn);font-size:11px;font-weight:800;color:var(--g);width:22px;padding-top:12px}
+/* Copy Session tree */
+.cs-hd{display:flex;align-items:center;gap:8px;padding:10px 12px;border:1px solid var(--b);border-radius:7px;background:var(--bg3);cursor:pointer;margin-bottom:6px}
+.cs-hd.w{margin-left:14px;padding:8px 12px;background:var(--bg4)}
+.cs-chev{width:12px;color:var(--t2);font-size:12px;flex-shrink:0}
+.cs-sub{font-size:11px;color:var(--t2);font-family:var(--fn)}
+.cs-sel{font-family:var(--fn);font-size:11px;font-weight:800;color:var(--g2);background:rgba(201,168,76,.15);border:1px solid var(--gdk);border-radius:9px;padding:1px 8px;flex-shrink:0}
+.cs-act{font-family:var(--fn);font-size:9px;font-weight:800;letter-spacing:.06em;color:var(--green);border:1px solid var(--green);border-radius:6px;padding:0 5px;vertical-align:1px}
+.cs-row{margin-left:28px}
 /* BUTTONS */
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:44px;padding:0 16px;border-radius:6px;border:1px solid var(--b2);background:var(--bg3);color:var(--t);font-family:var(--fn);font-size:14px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;cursor:pointer;user-select:none}
 .btn:active{background:var(--bg5)}
@@ -475,7 +483,9 @@ let S=load();
   (S.cycles||[]).forEach(c=>(c.sessions||[]).forEach(sess=>(sess.exercises||[]).forEach(ex=>{
     // (WU mode removed — no longer auto-enabled for ME exercises)
   })));
-  const hasSetData=s=>s.weight||s.reps||s.rpe||s.notes||s.failed;
+  // A set is only 'blank' if it holds nothing at all — including the grey carried-over values,
+  // otherwise a freshly copied cycle loses every set after the first the next time the app opens.
+  const hasSetData=s=>s.weight||s.reps||s.sets||s.rpe||s.rest||s.equipment||s.notes||s.failed||(s.carriedVals&&Object.keys(s.carriedVals).length>0);
   (S.cycles||[]).forEach(c=>(c.sessions||[]).forEach(sess=>(sess.exercises||[]).forEach(ex=>{
     if(!ex.sets||ex.sets.length<=1)return;
     while(ex.sets.length>1&&!hasSetData(ex.sets[ex.sets.length-1])){ex.sets.pop();d=true;}
@@ -491,6 +501,7 @@ let S=load();
   })));
   if(d)save();
 })();
+const _restMig=migrateRestUnits();if(_restMig)save();
 
 // ─── UTILITIES ────────────────────────────────────────────────────────────────
 function uid(){return Date.now().toString(36)+Math.random().toString(36).slice(2,5);}
@@ -574,7 +585,17 @@ function toggleDeload(cycId,wk){
 }
 
 // ─── TIMER ────────────────────────────────────────────────────────────────────
+// Rest typed on an exercise card: a bare number is SECONDS. "2:30" is m:ss, "2m" is minutes.
 function parseRest(s){
+  if(!s)return S.defRest||120;
+  const str=String(s).trim().toLowerCase();
+  if(str.includes(':')){const p=str.split(':');return(parseInt(p[0])||0)*60+(parseInt(p[1])||0);}
+  const n=parseFloat(str)||0;
+  if(/m(in)?$/.test(str))return Math.round(n*60);
+  return n||S.defRest||120;
+}
+// The custom-timer box in the top panel is unchanged: there a bare 1–30 still means minutes.
+function parseCustomRest(s){
   if(!s)return S.defRest||120;
   const str=String(s).trim();
   if(str.includes(':')){const p=str.split(':');return(parseInt(p[0])||0)*60+(parseInt(p[1])||0);}
@@ -582,6 +603,27 @@ function parseRest(s){
   if(str.endsWith('m'))return Math.round(n*60);
   if(n>0&&n<=30)return Math.round(n*60);
   return n||S.defRest||120;
+}
+// Saves made before this change read a bare 1–30 as MINUTES. Write those out as minutes
+// ("3" → "3m") so every stored rest keeps running exactly as it always did.
+function migrateRestUnits(){
+  if(S.restSecV2)return 0;
+  let n=0;
+  const fix=v=>{
+    if(v==null||v==='')return v;
+    const t=String(v).trim();
+    if(/^\d+(\.\d+)?$/.test(t)){const x=parseFloat(t);if(x>0&&x<=30){n++;return t+'m';}}
+    return v;
+  };
+  (S.cycles||[]).forEach(c=>(c.sessions||[]).forEach(se=>(se.exercises||[]).forEach(ex=>{
+    if(ex.restDefault!=null)ex.restDefault=fix(ex.restDefault);
+    [...(ex.sets||[]),...((ex.supersetWith&&ex.supersetWith.sets)||[])].forEach(s=>{
+      if(s.rest!=null)s.rest=fix(s.rest);
+      if(s.carriedVals&&s.carriedVals.rest!=null)s.carriedVals.rest=fix(s.carriedVals.rest);
+    });
+  })));
+  S.restSecV2=true;
+  return n;
 }
 let _ac=null;
 function getAC(){
@@ -947,7 +989,7 @@ function showTPanel(){
     </div>`);
   setTimeout(()=>document.getElementById('ctm')?.focus(),50);
 }
-function doCustomT(){const v=document.getElementById('ctm')?.value;if(v){startTimer(parseRest(v),'Custom Rest');document.getElementById('tpanel')?.remove();}}
+function doCustomT(){const v=document.getElementById('ctm')?.value;if(v){startTimer(parseCustomRest(v),'Custom Rest');document.getElementById('tpanel')?.remove();}}
 
 // ─── PROGRESSIVE TARGET ───────────────────────────────────────────────────────
 function rpeJump(kg,reps,rpe){
@@ -2369,76 +2411,117 @@ function sbdbCopyWeek(cid,srcWeek,destWeek){
   });
 }
 // ─── COPY SESSION (general-purpose, any source → any targets, same cycle) ─────
-let _csSrc=null,_csTargets=new Set(),_csStep=1;
+let _csSrc=null,_csTargets=new Set(),_csStep=1,_csOpen={};
 const _csTypeLbl={long:'Long Session',short:'Short Session',full:'Full Session',ruck:'Ruck Session'};
+function csSessLbl(s){
+  if(s.type==='ruck')return'Ruck';
+  return _csTypeLbl[s.type]||s.type;
+}
+function csKey(cid,w,d){return cid+'|'+w+'|'+d;}
+function csFind(key){
+  const[cid,w,d]=String(key).split('|'),cyc=S.cycles.find(x=>x.id===cid);if(!cyc)return null;
+  const s=cyc.sessions.find(x=>x.week===+w&&x.day===+d);
+  return s?{cyc,s}:null;
+}
+function csCycName(c){return c.name||('Cycle '+(c.cycleNumber||1));}
 function copySessionPicker(){
-  const cyc=S.cycles.find(c=>c.id===S.cid);
-  if(!cyc){notify('No active cycle selected');return;}
+  if(!S.cycles.length){notify('No cycle to copy from');return;}
   if(document.getElementById('cs-ov'))return;
   _csSrc=null;_csTargets=new Set();_csStep=1;
+  _csOpen={};if(S.cid)_csOpen['c:'+S.cid]=true; // the active cycle starts open, its weeks collapsed
   const el=document.createElement('div');
   el.id='cs-ov';
   el.style.cssText='position:fixed;inset:0;z-index:9997;background:rgba(0,0,0,.75);display:flex;align-items:center;justify-content:center;padding:16px';
   document.body.appendChild(el);
   csRender();
 }
-function csClose(){document.getElementById('cs-ov')?.remove();_csSrc=null;_csTargets=new Set();}
-function csSessLbl(s){
-  if(s.type==='ruck')return'Ruck';
-  return _csTypeLbl[s.type]||s.type;
+function csClose(){document.getElementById('cs-ov')?.remove();_csSrc=null;_csTargets=new Set();_csOpen={};}
+function csToggleOpen(k){_csOpen[k]=!_csOpen[k];csRender();}
+function csCount(cid,w){
+  let n=0;
+  _csTargets.forEach(k=>{const[c,wk]=k.split('|');if(c===cid&&(w===undefined||+wk===w))n++;});
+  return n;
+}
+function csRow(cyc,s,mode){
+  const cid=cyc.id,info=s.type==='ruck'?'Ruck data':(s.exercises.length+' exercise'+(s.exercises.length!==1?'s':''));
+  const name=`Day ${s.day+1} — ${csSessLbl(s)}${s.isWildcard?' ⚡':''}`;
+  if(mode==='src')
+    return`<div class="sw-row cs-row" onclick="csPickSource('${cid}',${s.week},${s.day})"><div class="sw-name">${name}</div><div class="cs-sub">${info}</div></div>`;
+  const key=csKey(cid,s.week,s.day);
+  if(_csSrc&&key===csKey(_csSrc.cid,_csSrc.week,_csSrc.day))
+    return`<div class="sw-row cs-row" style="opacity:.45"><div class="sw-name">${name}</div><div class="cs-sub">The session you're copying</div></div>`;
+  const on=_csTargets.has(key);
+  return`<div class="sw-row cs-row" style="display:flex;align-items:center;gap:10px;${on?'border-color:var(--g)':''}" onclick="csToggleTarget('${cid}',${s.week},${s.day})">
+    <div style="width:20px;height:20px;border-radius:5px;border:1.5px solid ${on?'var(--g)':'var(--b2)'};background:${on?'var(--g)':'transparent'};display:flex;align-items:center;justify-content:center;flex-shrink:0;color:#0c1828;font-weight:800;font-size:13px">${on?'✓':''}</div>
+    <div style="flex:1"><div class="sw-name">${name}</div><div class="cs-sub">${info}</div></div></div>`;
+}
+function csTree(mode){
+  // Cycles → weeks → sessions, each level collapsible. Used for the source and for the targets.
+  return S.cycles.map(cyc=>{
+    const cid=cyc.id,open=!!_csOpen['c:'+cid],weeks=cwWeeks(cyc),sel=mode==='dst'?csCount(cid):0;
+    let h=`<div class="cs-hd" onclick="csToggleOpen('c:${cid}')"><span class="cs-chev">${open?'▾':'▸'}</span>
+      <div style="flex:1;min-width:0"><div class="sw-name">${escA(csCycName(cyc))}${cid===S.cid?' <span class="cs-act">Active</span>':''}</div>
+      <div class="cs-sub">Started ${escA(cyc.startDate||'—')} · ${weeks.length} week${weeks.length!==1?'s':''} · ${cyc.sessions.length} session${cyc.sessions.length!==1?'s':''}</div></div>
+      ${sel?`<span class="cs-sel">${sel} selected</span>`:''}</div>`;
+    if(open){
+      if(!weeks.length)h+='<div class="cs-sub" style="margin:0 0 8px 28px">No sessions in this cycle</div>';
+      weeks.forEach(w=>{
+        const wo=!!_csOpen['w:'+cid+':'+w],ws=mode==='dst'?csCount(cid,w):0;
+        h+=`<div class="cs-hd w" onclick="csToggleOpen('w:${cid}:${w}')"><span class="cs-chev">${wo?'▾':'▸'}</span>
+          <div style="flex:1;min-width:0"><div class="sw-name">Week ${w+1}</div><div class="cs-sub">${cwSummary(cyc,w)}</div></div>${ws?`<span class="cs-sel">${ws}</span>`:''}</div>`;
+        if(wo)h+=cyc.sessions.filter(s=>s.week===w).sort((a,b)=>a.day-b.day).map(s=>csRow(cyc,s,mode)).join('');
+      });
+    }
+    return h;
+  }).join('');
 }
 function csRender(){
   const el=document.getElementById('cs-ov');if(!el)return;
-  const cyc=S.cycles.find(c=>c.id===S.cid);if(!cyc){csClose();return;}
-  const sessions=[...cyc.sessions].sort((a,b)=>a.week-b.week||a.day-b.day);
+  const keepScroll=(document.getElementById('cs-list')||{}).scrollTop||0;
   let body='';
   if(_csStep===1){
-    body=`<div class="lbl mb8">Step 1 — Pick the Session to Copy</div>
-      <div style="max-height:50vh;overflow-y:auto">
-        ${sessions.map(s=>`<div class="sw-row" onclick="csPickSource(${s.week},${s.day})">
-          <div class="sw-name">W${s.week+1} · Day ${s.day+1} — ${csSessLbl(s)}</div>
-          <div style="font-size:11px;color:var(--t2)">${s.type==='ruck'?'Ruck data':(s.exercises.length+' exercise'+(s.exercises.length!==1?'s':''))}</div>
-        </div>`).join('')}
-      </div>
+    body=`<div class="lbl mb4">Step 1 — Pick the Session to Copy</div>
+      <div class="cs-sub" style="margin-bottom:8px">Tap a cycle, then a week, to open it. Any cycle works.</div>
+      <div id="cs-list" style="max-height:48vh;overflow-y:auto">${csTree('src')}</div>
       <button class="btn btns" style="width:100%;margin-top:10px" onclick="csClose()">Cancel</button>`;
   }else if(_csStep===2){
-    const src=sessions.find(s=>s.week===_csSrc.week&&s.day===_csSrc.day);
-    const others=sessions.filter(s=>!(s.week===_csSrc.week&&s.day===_csSrc.day));
+    const f=csFind(csKey(_csSrc.cid,_csSrc.week,_csSrc.day));
+    if(!f){csClose();return;}
     body=`<div class="lbl mb4">Step 2 — Pick Sessions to Paste Into</div>
-      <div style="font-size:12px;color:var(--gd);font-family:var(--fn);margin-bottom:10px">Copying from: W${_csSrc.week+1} · Day ${_csSrc.day+1} — ${csSessLbl(src)}</div>
-      <button class="btn btns" style="width:100%;margin-bottom:8px;color:var(--gd);border-color:var(--gdk)" onclick="csSelectSameDay()">⊕ Select every Day ${_csSrc.day+1} (all weeks)</button>
-      <div style="max-height:42vh;overflow-y:auto">
-        ${others.map(s=>{
-          const key=s.week+'-'+s.day;
-          const checked=_csTargets.has(key);
-          return`<div class="sw-row" style="display:flex;align-items:center;gap:10px;${checked?'border-color:var(--g)':''}" onclick="csToggleTarget(${s.week},${s.day})">
-            <div style="width:20px;height:20px;border-radius:5px;border:1.5px solid ${checked?'var(--g)':'var(--b2)'};background:${checked?'var(--g)':'transparent'};display:flex;align-items:center;justify-content:center;flex-shrink:0;color:#0c1828;font-weight:800;font-size:13px">${checked?'✓':''}</div>
-            <div style="flex:1">
-              <div class="sw-name">W${s.week+1} · Day ${s.day+1} — ${csSessLbl(s)}</div>
-              <div style="font-size:11px;color:var(--t2)">${s.type==='ruck'?'Ruck data':(s.exercises.length+' exercise'+(s.exercises.length!==1?'s':''))}</div>
-            </div>
-          </div>`;
-        }).join('')}
+      <div style="font-size:12px;color:var(--gd);font-family:var(--fn);margin-bottom:8px">Copying from: ${escA(csCycName(f.cyc))} · W${_csSrc.week+1} · Day ${_csSrc.day+1} — ${csSessLbl(f.s)}</div>
+      <div style="display:flex;gap:6px;margin-bottom:8px">
+        <button class="btn btns" style="flex:1;color:var(--gd);border-color:var(--gdk);font-size:12px" onclick="csSelectSameDay('cycle')">⊕ Every Day ${_csSrc.day+1} · this cycle</button>
+        <button class="btn btns" style="flex:1;color:var(--gd);border-color:var(--gdk);font-size:12px" onclick="csSelectSameDay('all')">⊕ Every Day ${_csSrc.day+1} · all cycles</button>
       </div>
+      <div id="cs-list" style="max-height:38vh;overflow-y:auto">${csTree('dst')}</div>
       <div style="display:flex;gap:8px;margin-top:10px">
         <button class="btn btns" style="flex:1" onclick="_csStep=1;csRender()">← Back</button>
-        <button class="btn btns" style="flex:2;${_csTargets.size?'color:var(--g2);border-color:var(--g)':''}" ${_csTargets.size?'':'disabled'} onclick="_csStep=3;csRender()">Continue (${_csTargets.size} selected) →</button>
+        ${_csTargets.size?'<button class="btn btns" style="flex:1" onclick="csClearSel()">Clear</button>':''}
+        <button class="btn btns" style="flex:2;${_csTargets.size?'color:var(--g2);border-color:var(--g)':''}" ${_csTargets.size?'':'disabled'} onclick="_csStep=3;csRender()">Continue (${_csTargets.size}) →</button>
       </div>`;
-  }else if(_csStep===3){
-    const src=sessions.find(s=>s.week===_csSrc.week&&s.day===_csSrc.day);
-    const targetList=[..._csTargets].map(k=>{const[w,d]=k.split('-').map(Number);return sessions.find(s=>s.week===w&&s.day===d);}).filter(Boolean).sort((a,b)=>a.week-b.week||a.day-b.day);
+  }else{
+    const f=csFind(csKey(_csSrc.cid,_csSrc.week,_csSrc.day));
+    if(!f){csClose();return;}
+    const found=[..._csTargets].map(csFind).filter(Boolean);
+    const groups=[];
+    S.cycles.forEach(cyc=>{
+      const list=found.filter(x=>x.cyc.id===cyc.id).map(x=>x.s).sort((a,b)=>a.week-b.week||a.day-b.day);
+      if(list.length)groups.push({cyc,list});
+    });
+    const reset=found.filter(x=>x.s.done||x.s.missed).length;
+    const older=found.filter(x=>{const sib=siblingCycles(x.cyc.id);return sib.length&&sib[sib.length-1].id!==x.cyc.id;}).length;
     body=`<div class="lbl mb8">Step 3 — Confirm</div>
-      <div style="font-size:13px;color:var(--t2);line-height:1.6;margin-bottom:10px">Copy <b style="color:var(--t)">W${_csSrc.week+1} Day ${_csSrc.day+1} (${csSessLbl(src)})</b> into:</div>
-      <div style="max-height:30vh;overflow-y:auto;font-size:13px;color:var(--t);line-height:1.9;font-family:var(--fn);margin-bottom:14px">
-        ${targetList.map(s=>`· W${s.week+1} Day ${s.day+1}`).join('<br>')}
+      <div style="font-size:13px;color:var(--t2);line-height:1.6;margin-bottom:8px">Copy <b style="color:var(--t)">${escA(csCycName(f.cyc))} · W${_csSrc.week+1} Day ${_csSrc.day+1} (${csSessLbl(f.s)})</b> into:</div>
+      <div style="max-height:30vh;overflow-y:auto;font-size:13px;color:var(--t);line-height:1.7;font-family:var(--fn);margin-bottom:12px">
+        ${groups.map(g=>`<div style="margin-bottom:6px"><b>${escA(csCycName(g.cyc))}</b> <span style="color:var(--t2)">(${g.list.length})</span><br><span style="color:var(--t2)">${g.list.map(s=>'W'+(s.week+1)+' · D'+(s.day+1)).join(' · ')}</span></div>`).join('')}
       </div>
-      <div style="font-size:12px;color:#e0a060;background:rgba(160,100,40,.1);border:1px solid #5a4010;border-radius:6px;padding:8px;margin-bottom:14px;line-height:1.5">⚠ Any exercises or logged data currently in ${targetList.length>1?'these sessions':'this session'} will be replaced. The copied data appears as grey ghost text, ready to log over. This can be undone with ↩ Undo immediately after.</div>
+      <div style="font-size:12px;color:#e0a060;background:rgba(160,100,40,.1);border:1px solid #5a4010;border-radius:6px;padding:8px;margin-bottom:14px;line-height:1.5">⚠ Any exercises or logged data in ${found.length>1?'these sessions':'this session'} will be replaced${reset?` — ${reset} already marked done or missed will be reset`:''}${older?` — ${older} ${older>1?'are':'is'} in an earlier cycle`:''}. The copied data appears as grey ghost text, ready to log over. This can be undone with ↩ Undo immediately after.</div>
       <div style="display:flex;gap:8px">
         <button onclick="csExecute()" style="flex:1;height:42px;background:rgba(201,168,76,.1);border:1px solid var(--gdk);border-radius:6px;color:#c9a84c;font-family:var(--fn);font-size:13px;font-weight:700;cursor:pointer">Yes, Copy</button>
         <button onclick="csClose()" style="flex:1;height:42px;background:#0c1828;border:1px solid #253d57;border-radius:6px;color:var(--t2);font-family:var(--fn);font-size:13px;font-weight:700;cursor:pointer">Cancel</button>
       </div>`;
   }
-  el.innerHTML=`<div class="swsh" style="max-width:360px" onclick="event.stopPropagation()">
+  el.innerHTML=`<div class="swsh" style="max-width:380px" onclick="event.stopPropagation()">
     <div class="sw-hdl"></div>
     <div class="fbet mb8">
       <div class="lbl">Copy Session</div>
@@ -2446,33 +2529,38 @@ function csRender(){
     </div>
     ${body}
   </div>`;
+  const nl=document.getElementById('cs-list');if(nl)nl.scrollTop=keepScroll; // opening a week must not jump the list
 }
-function csPickSource(week,day){_csSrc={week,day};_csStep=2;csRender();}
-function csToggleTarget(week,day){
-  const key=week+'-'+day;
+function csPickSource(cid,week,day){
+  _csSrc={cid,week,day};_csTargets=new Set();_csStep=2;
+  _csOpen['c:'+cid]=true;if(S.cid)_csOpen['c:'+S.cid]=true; // show where it came from and the active cycle
+  csRender();
+}
+function csToggleTarget(cid,week,day){
+  const key=csKey(cid,week,day);
   if(_csTargets.has(key))_csTargets.delete(key);else _csTargets.add(key);
   csRender();
 }
-function csSelectSameDay(){
-  const cyc=S.cycles.find(c=>c.id===S.cid);if(!cyc)return;
-  cyc.sessions.forEach(s=>{
-    if(s.day===_csSrc.day&&!(s.week===_csSrc.week&&s.day===_csSrc.day))_csTargets.add(s.week+'-'+s.day);
+function csClearSel(){_csTargets=new Set();csRender();}
+function csSelectSameDay(scope){
+  if(!_csSrc)return;
+  const srcKey=csKey(_csSrc.cid,_csSrc.week,_csSrc.day);
+  S.cycles.forEach(cyc=>{
+    if(scope!=='all'&&cyc.id!==_csSrc.cid)return;
+    cyc.sessions.forEach(s=>{if(s.day===_csSrc.day&&csKey(cyc.id,s.week,s.day)!==srcKey)_csTargets.add(csKey(cyc.id,s.week,s.day));});
   });
   csRender();
 }
 function csExecute(){
-  const cyc=S.cycles.find(c=>c.id===S.cid);if(!cyc)return;
-  const src=cyc.sessions.find(s=>s.week===_csSrc.week&&s.day===_csSrc.day);if(!src)return;
+  if(!_csSrc)return;
+  const f=csFind(csKey(_csSrc.cid,_csSrc.week,_csSrc.day));if(!f)return;
   saveUndo('Copy Session');
-  _csTargets.forEach(key=>{
-    const[w,d]=key.split('-').map(Number);
-    const dest=cyc.sessions.find(s=>s.week===w&&s.day===d);
-    if(dest)copySessionData(src,dest);
-  });
-  const n=_csTargets.size;
+  let n=0;
+  _csTargets.forEach(k=>{const t=csFind(k);if(t){copySessionData(f.s,t.s);n++;}});
+  const cycles=new Set([..._csTargets].map(k=>k.split('|')[0])).size;
   csClose();
   save();rv();
-  notify('Copied into '+n+' session'+(n!==1?'s':''));
+  notify('Copied into '+n+' session'+(n!==1?'s':'')+(cycles>1?' across '+cycles+' cycles':''));
 }
 // ─── COPY WEEK (pick a week → paste into other weeks; mirrors Copy Session) ──
 let _cwSrc=null,_cwTargets=new Set(),_cwStep=1;
@@ -3451,7 +3539,7 @@ function rEx(ex,sess,cid,locked){
     <button class="tgt-app ${tgt.isDeload?'dl':''}" onclick="applyTgt('${cid}',${sess.week},${sess.day},'${ex.id}')">Apply</button>
   </div>`;
   }
-  h+=`<div class="lbl mb6">Default Rest</div>
+  h+=`<div class="lbl mb6">Default Rest <span style="text-transform:none;letter-spacing:0">(sec · or 2:00 / 2m)</span></div>
     <input class="ins mb12" style="max-width:140px" value="${ex.restDefault||''}" placeholder="${fmtS(S.defRest||120)} (global)" oninput="updRestDefault('${cid}',${sess.week},${sess.day},'${ex.id}',this.value)">
     <div class="lbl mb6">Equipment</div>
     ${(()=>{const s0=ex.sets[0]||{};const eqG=!!(s0.carried&&s0.carried.equipment&&s0.carriedVals&&s0.carriedVals.equipment);
@@ -3593,7 +3681,7 @@ function rSSEx(ex,sess,cid,locked){
       </div>
     </div>
     <div style="display:flex;gap:6px;margin-bottom:8px">
-      <div class="sf" style="flex:1"><label>Rest after pair ${si+1}</label>
+      <div class="sf" style="flex:1"><label>Rest after pair ${si+1} (s)</label>
         <input id="sf-${ex.id}-${si}-rest" class="${gk(sa,'rest')}" type="number" inputmode="numeric" value="${sa.rest||''}" placeholder="${gp(sa,'rest',S.defRest||60)}"
           oninput="upd('${cid}',${sess.week},${sess.day},'${ex.id}',${si},'rest',this.value)">
       </div>
@@ -4099,6 +4187,9 @@ function rkChart(pts){
   const TD=RK_TGT_MI*(km?1.60934:1);
   const tgt=(TD>=lo&&TD<=hi)?`<line x1="${padL}" y1="${yD(TD).toFixed(1)}" x2="${W-padR}" y2="${yD(TD).toFixed(1)}" stroke="var(--g)" stroke-width="1.2" stroke-dasharray="5 4" opacity=".75"/>`+
     `<text x="${W-padR-2}" y="${(yD(TD)-4).toFixed(1)}" fill="var(--g)" font-size="9" text-anchor="end" opacity=".9" font-family="Barlow Condensed,sans-serif">${TD.toFixed(1)}${ruDist()} · ${RK_TGT_MIN} min target</text>`:'';
+  // Every logged ruck shows its pack weight. Include the unit only if it fits every pill.
+  const pillW=t=>Math.max(34,t.length*5.6+12);
+  const wUnit=pts.every(p=>!(p.hasData&&p.wt>0)||pillW(rkDispW(p.kg)+uw())<=colW-3);
   let bars='',pills='',xl='',dots='',hit='',path='',seg=[];
   pts.forEach((p,i)=>{
     const x=cx(i);
@@ -4108,10 +4199,11 @@ function rkChart(pts){
     }else if(!p.hasData){
       bars+=`<circle cx="${x.toFixed(1)}" cy="${(bottom-8).toFixed(1)}" r="3.5" fill="none" stroke="var(--b2)" stroke-dasharray="2 2"/>`;
     }
-    if(p.mod){
-      const t=rkDispW(p.kg)+uw(),w=Math.max(34,t.length*5.6+12);
-      pills+=`<rect x="${(x-w/2).toFixed(1)}" y="6" width="${w.toFixed(1)}" height="15" rx="7.5" fill="rgba(201,168,76,.16)" stroke="var(--g)" stroke-width="1"/>`+
-        `<text x="${x.toFixed(1)}" y="16.5" fill="var(--g2)" font-size="9" font-weight="700" text-anchor="middle" font-family="Barlow Condensed,sans-serif">${t}</text>`;
+    if(p.hasData&&p.wt>0){
+      // gold = differs from the baseline pack; quiet blue-grey = the usual load
+      const t=wUnit?rkDispW(p.kg)+uw():String(rkDispW(p.kg)),w=wUnit?pillW(t):Math.max(30,t.length*5.6+12);
+      pills+=`<rect x="${(x-w/2).toFixed(1)}" y="6" width="${w.toFixed(1)}" height="15" rx="7.5" fill="${p.mod?'rgba(201,168,76,.16)':'rgba(58,96,150,.16)'}" stroke="${p.mod?'var(--g)':'var(--b2)'}" stroke-width="1"/>`+
+        `<text x="${x.toFixed(1)}" y="16.5" fill="${p.mod?'var(--g2)':'var(--t2)'}" font-size="9" font-weight="700" text-anchor="middle" font-family="Barlow Condensed,sans-serif">${t}</text>`;
     }
     if(p.pace>0){seg.push([x,yP(p.pace)]);dots+=`<circle cx="${x.toFixed(1)}" cy="${yP(p.pace).toFixed(1)}" r="4.5" fill="${RK_BLUE}" stroke="var(--bg2)" stroke-width="1.5"/>`;}
     else if(seg.length){path+=rkPath(seg);seg=[];}
@@ -4124,7 +4216,8 @@ function rkChart(pts){
     <span><i style="display:inline-block;width:10px;height:10px;border-radius:2px;background:rgba(201,168,76,.5);vertical-align:-1px"></i> Target met</span>
     <span><i style="display:inline-block;width:14px;height:3px;border-radius:2px;background:${RK_BLUE};vertical-align:3px"></i> Pace (faster ↑)</span>
     <span><i style="display:inline-block;width:14px;border-top:1.5px dashed var(--g);vertical-align:3px"></i> ${TD.toFixed(1)}${ruDist()} · ${RK_TGT_MIN} min</span>
-    <span><i style="display:inline-block;width:14px;height:9px;border-radius:5px;border:1px solid var(--g);background:rgba(201,168,76,.16);vertical-align:-1px"></i> Pack ≠ ${rkDispW(rkBase())}${uw()}</span></div>`;
+    <span><i style="display:inline-block;width:14px;height:9px;border-radius:5px;border:1px solid var(--b2);background:rgba(58,96,150,.16);vertical-align:-1px"></i> Pack weight${wUnit?'':' ('+uw()+')'}</span>
+    <span><i style="display:inline-block;width:14px;height:9px;border-radius:5px;border:1px solid var(--g);background:rgba(201,168,76,.16);vertical-align:-1px"></i> ≠ ${rkDispW(rkBase())}${uw()} baseline</span></div>`;
   return`<div class="scrollx" id="rk-scroll"><div id="rk-chartwrap" style="position:relative;width:${W}px">
     <svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" style="display:block">
       ${grid}${tgt}${bars}${path?`<path d="${path}" fill="none" stroke="${RK_BLUE}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>`:''}${dots}${pills}${paceAxis}${xl}
@@ -4749,7 +4842,9 @@ function impData(e){
 function _confirmImport(){
   if(!_stagedImport)return;
   Object.assign(S,_stagedImport);
-  save();render();notify('Restored!');
+  if(!('restSecV2' in _stagedImport))delete S.restSecV2; // an older backup: its rest values predate the change
+  const rm=migrateRestUnits();
+  save();render();notify(rm?'Restored! '+rm+' older rest value'+(rm!==1?'s':'')+' kept as minutes':'Restored!');
   _stagedImport=null;
   document.getElementById('imp-confirm')?.remove();
 }
@@ -4844,7 +4939,7 @@ function setupPWA(){
   if('serviceWorker' in navigator){
     try{
       const swCode=`
-const CV='af-cache-v24';
+const CV='af-cache-v27';
 self.addEventListener('install',e=>{self.skipWaiting();});
 self.addEventListener('activate',e=>{e.waitUntil(Promise.all([self.clients.claim(),caches.keys().then(ks=>Promise.all(ks.map(k=>caches.delete(k))))]));});
 self.addEventListener('fetch',e=>{
@@ -4905,6 +5000,7 @@ render();
 prewarmAudio();
 bgInit();
 if(!S.onboarded)setTimeout(showOnboarding,600);
+if(_restMig>0)setTimeout(()=>notify('Rest now reads plain numbers as seconds · '+_restMig+' saved value'+(_restMig!==1?'s':'')+' kept as minutes'),2400);
 // ─── SPLASH SCREEN ────────────────────────────────────────────────────────────
 (function(){
   const spl=document.createElement('div');
