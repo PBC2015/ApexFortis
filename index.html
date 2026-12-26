@@ -127,6 +127,13 @@ body{color:var(--t);font-family:var(--fb);-webkit-font-smoothing:antialiased}
 .tbar.sw-mode .tbar-num{order:-1;flex:0 0 100%;min-width:0;font-size:90px;letter-spacing:-.01em;padding:0}
 .tbar.sw-mode .tbar-num.long{font-size:66px}
 .tbar.sw-mode .sw-ms{font-size:.5em;min-width:1.75em}
+/* Stopwatch controls at twice the normal size, on their own centred row. The small
+   "Stopwatch" label becomes a caption above the digits so the buttons have the width. */
+.tbar.sw-mode .tbar-info{display:none}
+.tbar.sw-mode .tbar-num::before{content:'STOPWATCH';display:block;font-size:10px;font-weight:700;letter-spacing:.14em;color:var(--t2);margin-bottom:2px}
+.tbar.sw-mode #tbar-acts-sw{flex:1 1 100%;justify-content:center;gap:10px;margin-top:4px}
+.tbar.sw-mode #tbar-acts-sw .tba{height:68px;padding:0 20px;font-size:24px;border-radius:10px}
+.tbar.sw-mode #tbar-acts-sw .xbtn{font-size:40px!important;padding:0 18px}
 /* Ruck dashboard */
 .rk-badge{height:28px;padding:0 10px;border-radius:14px;border:1px solid var(--g);background:rgba(201,168,76,.12);color:var(--g2);font-family:var(--fn);font-size:13px;font-weight:800;cursor:pointer}
 .rk-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
@@ -147,6 +154,7 @@ body{color:var(--t);font-family:var(--fb);-webkit-font-smoothing:antialiased}
 .cs-sel{font-family:var(--fn);font-size:11px;font-weight:800;color:var(--g2);background:rgba(201,168,76,.15);border:1px solid var(--gdk);border-radius:9px;padding:1px 8px;flex-shrink:0}
 .cs-act{font-family:var(--fn);font-size:9px;font-weight:800;letter-spacing:.06em;color:var(--green);border:1px solid var(--green);border-radius:6px;padding:0 5px;vertical-align:1px}
 .cs-row{margin-left:28px}
+.cs-all{flex-shrink:0;height:26px;padding:0 10px;border-radius:13px;border:1px solid var(--gdk);background:rgba(201,168,76,.1);color:var(--g2);font-family:var(--fn);font-size:12px;font-weight:800;cursor:pointer}
 /* BUTTONS */
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:44px;padding:0 16px;border-radius:6px;border:1px solid var(--b2);background:var(--bg3);color:var(--t);font-family:var(--fn);font-size:14px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;cursor:pointer;user-select:none}
 .btn:active{background:var(--bg5)}
@@ -483,13 +491,8 @@ let S=load();
   (S.cycles||[]).forEach(c=>(c.sessions||[]).forEach(sess=>(sess.exercises||[]).forEach(ex=>{
     // (WU mode removed — no longer auto-enabled for ME exercises)
   })));
-  // A set is only 'blank' if it holds nothing at all — including the grey carried-over values,
-  // otherwise a freshly copied cycle loses every set after the first the next time the app opens.
-  const hasSetData=s=>s.weight||s.reps||s.sets||s.rpe||s.rest||s.equipment||s.notes||s.failed||(s.carriedVals&&Object.keys(s.carriedVals).length>0);
-  (S.cycles||[]).forEach(c=>(c.sessions||[]).forEach(sess=>(sess.exercises||[]).forEach(ex=>{
-    if(!ex.sets||ex.sets.length<=1)return;
-    while(ex.sets.length>1&&!hasSetData(ex.sets[ex.sets.length-1])){ex.sets.pop();d=true;}
-  })));
+  // (A clean-up used to trim trailing 'blank' sets on every launch. Copies now create empty set rows
+  // on purpose — rows whose source was empty carry no grey text — so it silently deleted them. Removed.)
   // Backfill metric on PRs logged before metric tracking was added
   (S.prs||[]).forEach(p=>{if(!p.metric){const lib=S.lib.find(l=>l.name===p.exercise);if(lib?.metric&&lib.metric!=='reps'){p.metric=lib.metric;d=true;}}});
   // (fixes stale "anterior"/"posterior"/blank-Grip badges on sessions logged before the 7-category restructure)
@@ -501,6 +504,7 @@ let S=load();
   })));
   if(d)save();
 })();
+const APP_BUILD='v34'; // bump on every release; also names the service-worker cache
 const _restMig=migrateRestUnits();if(_restMig)save();
 
 // ─── UTILITIES ────────────────────────────────────────────────────────────────
@@ -925,7 +929,7 @@ function stopT(){
   ['_t20','_t10','_tvib','_tvend'].forEach(k=>{if(TM[k])clearTimeout(TM[k]);});
   if(TM._speechPoke)clearInterval(TM._speechPoke);
   (TM._oscillators||[]).forEach(o=>{try{o.stop(0);}catch(e){}});
-  TM.on=false;TM._oscillators=[];
+  TM.on=false;TM.end=0;TM._oscillators=[]; // end=0: a stopped timer can't be extended or revived
   releaseWakeLock();stopKeepAlive();
   const tb=document.getElementById('tbar');if(tb)tb.classList.remove('vis');
 }
@@ -1552,6 +1556,7 @@ function render(){
       </div>
       <div class="tbar-num" id="td">0:00</div>
       <div class="tbar-acts" id="tbar-acts-rest">
+        <button class="tba" onclick="extT(10)">+10s</button>
         <button class="tba" onclick="extT(30)">+30s</button>
         <button class="tba" onclick="extT(60)">+1m</button>
         <button class="tba xbtn" onclick="stopT()" style="color:#e05050;font-size:20px;font-weight:700;line-height:1" title="Stop timer">✕</button>
@@ -2424,6 +2429,7 @@ function csFind(key){
   return s?{cyc,s}:null;
 }
 function csCycName(c){return c.name||('Cycle '+(c.cycleNumber||1));}
+function csCode(cyc,s){return'C'+(cyc.cycleNumber||1)+'\u00a0W'+(s.week+1)+'\u00a0S'+(s.day+1);} // e.g. C1 W2 S5
 function copySessionPicker(){
   if(!S.cycles.length){notify('No cycle to copy from');return;}
   if(document.getElementById('cs-ov'))return;
@@ -2502,19 +2508,21 @@ function csRender(){
   }else{
     const f=csFind(csKey(_csSrc.cid,_csSrc.week,_csSrc.day));
     if(!f){csClose();return;}
-    const found=[..._csTargets].map(csFind).filter(Boolean);
-    const groups=[];
-    S.cycles.forEach(cyc=>{
-      const list=found.filter(x=>x.cyc.id===cyc.id).map(x=>x.s).sort((a,b)=>a.week-b.week||a.day-b.day);
-      if(list.length)groups.push({cyc,list});
-    });
+    const found=[..._csTargets].map(csFind).filter(Boolean)
+      .sort((x,y)=>S.cycles.indexOf(x.cyc)-S.cycles.indexOf(y.cyc)||x.s.week-y.s.week||x.s.day-y.s.day);
     const reset=found.filter(x=>x.s.done||x.s.missed).length;
     const older=found.filter(x=>{const sib=siblingCycles(x.cyc.id);return sib.length&&sib[sib.length-1].id!==x.cyc.id;}).length;
+    // Two plans can both have a "C1": only then do we add the cycle names, so the codes stay unambiguous.
+    const ambiguous=new Set(S.cycles.map(x=>x.cycleNumber||1)).size<S.cycles.length;
+    const chip=(cyc,s,hot)=>`<span style="display:inline-block;padding:3px 9px;margin:0 6px 6px 0;border-radius:6px;border:1px solid ${hot?'var(--g)':'var(--b2)'};background:${hot?'rgba(201,168,76,.12)':'var(--bg3)'};font-family:var(--fn);font-size:${hot?'17px':'13px'};font-weight:800;color:${hot?'var(--g2)':'var(--t)'};white-space:nowrap">${csCode(cyc,s)}</span>`;
+    const lists=ambiguous
+      ?S.cycles.map(cy=>{const l=found.filter(x=>x.cyc.id===cy.id);return l.length?`<div class="cs-sub" style="margin:6px 0 4px">${escA(csCycName(cy))}</div>${l.map(x=>chip(x.cyc,x.s,false)).join('')}`:'';}).join('')
+      :found.map(x=>chip(x.cyc,x.s,false)).join('');
     body=`<div class="lbl mb8">Step 3 — Confirm</div>
-      <div style="font-size:13px;color:var(--t2);line-height:1.6;margin-bottom:8px">Copy <b style="color:var(--t)">${escA(csCycName(f.cyc))} · W${_csSrc.week+1} Day ${_csSrc.day+1} (${csSessLbl(f.s)})</b> into:</div>
-      <div style="max-height:30vh;overflow-y:auto;font-size:13px;color:var(--t);line-height:1.7;font-family:var(--fn);margin-bottom:12px">
-        ${groups.map(g=>`<div style="margin-bottom:6px"><b>${escA(csCycName(g.cyc))}</b> <span style="color:var(--t2)">(${g.list.length})</span><br><span style="color:var(--t2)">${g.list.map(s=>'W'+(s.week+1)+' · D'+(s.day+1)).join(' · ')}</span></div>`).join('')}
-      </div>
+      <div class="lbl mb4" style="color:var(--t2)">Copy</div>
+      <div style="margin-bottom:10px">${chip(f.cyc,f.s,true)}<span class="cs-sub">${csSessLbl(f.s)}</span>${ambiguous?`<div class="cs-sub">${escA(csCycName(f.cyc))}</div>`:''}</div>
+      <div class="lbl mb4" style="color:var(--t2)">Into <span style="text-transform:none;letter-spacing:0">(${found.length} session${found.length!==1?'s':''})</span></div>
+      <div style="max-height:28vh;overflow-y:auto;margin-bottom:10px">${lists}</div>
       <div style="font-size:12px;color:#e0a060;background:rgba(160,100,40,.1);border:1px solid #5a4010;border-radius:6px;padding:8px;margin-bottom:14px;line-height:1.5">⚠ Any exercises or logged data in ${found.length>1?'these sessions':'this session'} will be replaced${reset?` — ${reset} already marked done or missed will be reset`:''}${older?` — ${older} ${older>1?'are':'is'} in an earlier cycle`:''}. The copied data appears as grey ghost text, ready to log over. This can be undone with ↩ Undo immediately after.</div>
       <div style="display:flex;gap:8px">
         <button onclick="csExecute()" style="flex:1;height:42px;background:rgba(201,168,76,.1);border:1px solid var(--gdk);border-radius:6px;color:#c9a84c;font-family:var(--fn);font-size:13px;font-weight:700;cursor:pointer">Yes, Copy</button>
@@ -2562,123 +2570,182 @@ function csExecute(){
   save();rv();
   notify('Copied into '+n+' session'+(n!==1?'s':'')+(cycles>1?' across '+cycles+' cycles':''));
 }
-// ─── COPY WEEK (pick a week → paste into other weeks; mirrors Copy Session) ──
-let _cwSrc=null,_cwTargets=new Set(),_cwStep=1;
+// ─── COPY WEEK (pick a week from ANY cycle → paste into weeks of any cycle) ───
+let _cwSrc=null,_cwTargets=new Set(),_cwStep=1,_cwOpen={};
 function cwWeeks(cyc){return[...new Set(cyc.sessions.map(s=>s.week))].sort((a,b)=>a-b);}
 function cwSummary(cyc,w){
   const ss=cyc.sessions.filter(s=>s.week===w),done=ss.filter(s=>s.done).length;
   return ss.length+' session'+(ss.length!==1?'s':'')+(done?' · '+done+' done':'');
 }
-function cwStats(cyc,srcWeek,destWeek){
-  // What a paste into destWeek will do: sessions replaced, missing days added,
-  // extra days left alone, and already-done sessions that get reset.
+function cwKey(cid,w){return cid+'|'+w;}
+function cwCode(cyc,w){return'C'+(cyc.cycleNumber||1)+'\u00a0W'+(w+1);} // e.g. C1 W2
+function cwStats(cyc,srcWeek,destWeek,destCyc){
+  // What a paste into destWeek (of destCyc, default: the same cycle) will do: sessions replaced,
+  // missing days added, extra days left alone, and already-done sessions that get reset.
+  const dc=destCyc||cyc;
   const src=cyc.sessions.filter(s=>s.week===srcWeek&&!s.isWildcard);
-  const dst=cyc.sessions.filter(s=>s.week===destWeek);
+  const dst=dc.sessions.filter(s=>s.week===destWeek);
   const srcDays=new Set(src.map(s=>s.day));
   let replaced=0,added=0,reset=0;
   src.forEach(ss=>{const d=dst.find(s=>s.day===ss.day);if(d){replaced++;if(d.done||d.missed)reset++;}else added++;});
   return{replaced,added,reset,kept:dst.filter(s=>!srcDays.has(s.day)).length};
 }
+function cwCount(cid){let n=0;_cwTargets.forEach(k=>{if(k.split('|')[0]===cid)n++;});return n;}
+function cwIsSrc(cid,w){return!!_cwSrc&&_cwSrc.cid===cid&&_cwSrc.week===w;}
 function copyWeekPicker(){
-  const cyc=S.cycles.find(c=>c.id===S.cid);
-  if(!cyc){notify('No active cycle selected');return;}
-  if(cwWeeks(cyc).length<2){notify('Copy Week needs a cycle with at least 2 weeks');return;}
+  if(!S.cycles.length){notify('No cycle to copy from');return;}
+  if(S.cycles.reduce((n,c)=>n+cwWeeks(c).length,0)<2){notify('Copy Week needs at least 2 weeks to work with');return;}
   if(document.getElementById('cw-ov'))return;
   _cwSrc=null;_cwTargets=new Set();_cwStep=1;
+  _cwOpen={};if(S.cid)_cwOpen['c:'+S.cid]=true; // the active cycle starts open
   const el=document.createElement('div');
   el.id='cw-ov';
   el.style.cssText='position:fixed;inset:0;z-index:9997;background:rgba(0,0,0,.75);display:flex;align-items:center;justify-content:center;padding:16px';
   document.body.appendChild(el);
   cwRender();
 }
-function cwClose(){document.getElementById('cw-ov')?.remove();_cwSrc=null;_cwTargets=new Set();}
+function cwClose(){document.getElementById('cw-ov')?.remove();_cwSrc=null;_cwTargets=new Set();_cwOpen={};}
+function cwToggleOpen(cid){_cwOpen['c:'+cid]=!_cwOpen['c:'+cid];cwRender();}
+function cwTree(mode){
+  return S.cycles.map(cyc=>{
+    const cid=cyc.id,open=!!_cwOpen['c:'+cid],weeks=cwWeeks(cyc),sel=mode==='dst'?cwCount(cid):0;
+    const pickable=mode==='dst'?weeks.filter(w=>!cwIsSrc(cid,w)):[];
+    const allOn=pickable.length>0&&pickable.every(w=>_cwTargets.has(cwKey(cid,w)));
+    let h=`<div class="cs-hd" onclick="cwToggleOpen('${cid}')"><span class="cs-chev">${open?'▾':'▸'}</span>
+      <div style="flex:1;min-width:0"><div class="sw-name">${escA(csCycName(cyc))}${cid===S.cid?' <span class="cs-act">Active</span>':''}</div>
+      <div class="cs-sub">Started ${escA(cyc.startDate||'—')} · ${weeks.length} week${weeks.length!==1?'s':''}</div></div>
+      ${sel?`<span class="cs-sel">${sel} selected</span>`:''}
+      ${pickable.length?`<button class="cs-all" onclick="event.stopPropagation();cwToggleAll('${cid}')">${allOn?'None':'All'}</button>`:''}</div>`;
+    if(open){
+      if(!weeks.length)h+='<div class="cs-sub" style="margin:0 0 8px 28px">No weeks in this cycle</div>';
+      weeks.forEach(w=>{
+        if(mode==='src'){
+          h+=`<div class="sw-row cs-row" onclick="cwPickSource('${cid}',${w})"><div class="sw-name">Week ${w+1}</div><div class="cs-sub">${cwSummary(cyc,w)}</div></div>`;
+        }else if(cwIsSrc(cid,w)){
+          h+=`<div class="sw-row cs-row" style="opacity:.45"><div class="sw-name">Week ${w+1}</div><div class="cs-sub">The week you're copying</div></div>`;
+        }else{
+          const on=_cwTargets.has(cwKey(cid,w));
+          h+=`<div class="sw-row cs-row" style="display:flex;align-items:center;gap:10px;${on?'border-color:var(--g)':''}" onclick="cwToggleTarget('${cid}',${w})">
+            <div style="width:20px;height:20px;border-radius:5px;border:1.5px solid ${on?'var(--g)':'var(--b2)'};background:${on?'var(--g)':'transparent'};display:flex;align-items:center;justify-content:center;flex-shrink:0;color:#0c1828;font-weight:800;font-size:13px">${on?'✓':''}</div>
+            <div style="flex:1"><div class="sw-name">Week ${w+1}</div><div class="cs-sub">${cwSummary(cyc,w)}</div></div></div>`;
+        }
+      });
+    }
+    return h;
+  }).join('');
+}
 function cwRender(){
   const el=document.getElementById('cw-ov');if(!el)return;
-  const cyc=S.cycles.find(c=>c.id===S.cid);if(!cyc){cwClose();return;}
-  const weeks=cwWeeks(cyc);
+  const keepScroll=(document.getElementById('cw-list')||{}).scrollTop||0;
   let body='';
   if(_cwStep===1){
-    body=`<div class="lbl mb8">Step 1 — Pick the Week to Copy</div>
-      <div style="max-height:50vh;overflow-y:auto">
-        ${weeks.map(w=>`<div class="sw-row" onclick="cwPickSource(${w})">
-          <div class="sw-name">Week ${w+1}</div>
-          <div style="font-size:11px;color:var(--t2)">${cwSummary(cyc,w)}</div>
-        </div>`).join('')}
-      </div>
+    body=`<div class="lbl mb4">Step 1 — Pick the Week to Copy</div>
+      <div class="cs-sub" style="margin-bottom:8px">Tap a cycle to open it. Any cycle works.</div>
+      <div id="cw-list" style="max-height:48vh;overflow-y:auto">${cwTree('src')}</div>
       <button class="btn btns" style="width:100%;margin-top:10px" onclick="cwClose()">Cancel</button>`;
   }else if(_cwStep===2){
-    const others=weeks.filter(w=>w!==_cwSrc);
+    const sc=S.cycles.find(x=>x.id===_cwSrc.cid);if(!sc){cwClose();return;}
     body=`<div class="lbl mb4">Step 2 — Pick Weeks to Paste Into</div>
-      <div style="font-size:12px;color:var(--gd);font-family:var(--fn);margin-bottom:10px">Copying from: Week ${_cwSrc+1} (${cwSummary(cyc,_cwSrc)})</div>
+      <div style="font-size:12px;color:var(--gd);font-family:var(--fn);margin-bottom:8px">Copying from: ${escA(csCycName(sc))} · Week ${_cwSrc.week+1} (${cwSummary(sc,_cwSrc.week)})</div>
       <div style="display:flex;gap:6px;margin-bottom:8px">
-        <button class="btn btns" style="flex:1;color:var(--gd);border-color:var(--gdk)" onclick="cwSelectOthers()">⊕ All other weeks</button>
-        <button class="btn btns" style="flex:1;color:var(--gd);border-color:var(--gdk)" onclick="cwSelectAfter()">⊕ Weeks after</button>
+        <button class="btn btns" style="flex:1;color:var(--gd);border-color:var(--gdk);font-size:12px" onclick="cwSelectOthers()">⊕ All other weeks · this cycle</button>
+        <button class="btn btns" style="flex:1;color:var(--gd);border-color:var(--gdk);font-size:12px" onclick="cwSelectAfter()">⊕ Weeks after · this cycle</button>
       </div>
-      <div style="max-height:40vh;overflow-y:auto">
-        ${others.map(w=>{
-          const on=_cwTargets.has(w);
-          return`<div class="sw-row" style="display:flex;align-items:center;gap:10px;${on?'border-color:var(--g)':''}" onclick="cwToggleTarget(${w})">
-            <div style="width:20px;height:20px;border-radius:5px;border:1.5px solid ${on?'var(--g)':'var(--b2)'};background:${on?'var(--g)':'transparent'};display:flex;align-items:center;justify-content:center;flex-shrink:0;color:#0c1828;font-weight:800;font-size:13px">${on?'✓':''}</div>
-            <div style="flex:1"><div class="sw-name">Week ${w+1}</div><div style="font-size:11px;color:var(--t2)">${cwSummary(cyc,w)}</div></div>
-          </div>`;}).join('')}
-      </div>
+      <div id="cw-list" style="max-height:38vh;overflow-y:auto">${cwTree('dst')}</div>
       <div style="display:flex;gap:8px;margin-top:10px">
         <button class="btn btns" style="flex:1" onclick="_cwStep=1;cwRender()">← Back</button>
-        <button class="btn btns" style="flex:2;${_cwTargets.size?'color:var(--g2);border-color:var(--g)':''}" ${_cwTargets.size?'':'disabled'} onclick="_cwStep=3;cwRender()">Continue (${_cwTargets.size} selected) →</button>
+        ${_cwTargets.size?'<button class="btn btns" style="flex:1" onclick="cwClearSel()">Clear</button>':''}
+        <button class="btn btns" style="flex:2;${_cwTargets.size?'color:var(--g2);border-color:var(--g)':''}" ${_cwTargets.size?'':'disabled'} onclick="_cwStep=3;cwRender()">Continue (${_cwTargets.size}) →</button>
       </div>`;
   }else{
-    const tg=[..._cwTargets].sort((a,b)=>a-b);
-    const st=tg.map(w=>({w,...cwStats(cyc,_cwSrc,w)}));
-    const resetTotal=st.reduce((n,x)=>n+x.reset,0);
+    const sc=S.cycles.find(x=>x.id===_cwSrc.cid);if(!sc){cwClose();return;}
+    const found=[];
+    S.cycles.forEach(dc=>{
+      [..._cwTargets].map(k=>k.split('|')).filter(k=>k[0]===dc.id).map(k=>+k[1]).sort((a,b)=>a-b)
+        .forEach(w=>found.push({dc,w,...cwStats(sc,_cwSrc.week,w,dc)}));
+    });
+    const resetTotal=found.reduce((n,x)=>n+x.reset,0);
+    const olderWeeks=found.filter(x=>{const sib=siblingCycles(x.dc.id);return sib.length&&sib[sib.length-1].id!==x.dc.id;}).length;
+    // Two plans can both have a "C1": only then do we add the cycle names, so the codes stay unambiguous.
+    const ambiguous=new Set(S.cycles.map(x=>x.cycleNumber||1)).size<S.cycles.length;
+    const chip=(cyc,w,hot)=>`<span style="display:inline-block;padding:3px 9px;border-radius:6px;border:1px solid ${hot?'var(--g)':'var(--b2)'};background:${hot?'rgba(201,168,76,.12)':'var(--bg3)'};font-family:var(--fn);font-size:${hot?'17px':'13px'};font-weight:800;color:${hot?'var(--g2)':'var(--t)'};white-space:nowrap">${cwCode(cyc,w)}</span>`;
+    const detail=x=>`${x.replaced} session${x.replaced!==1?'s':''} replaced${x.added?`, +${x.added} day${x.added!==1?'s':''} added`:''}${x.kept?`, ${x.kept} extra day${x.kept!==1?'s':''} left as is`:''}`;
+    const row=x=>`<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px">${chip(x.dc,x.w,false)}<span class="cs-sub" style="flex:1;min-width:0">${detail(x)}</span></div>`;
+    const lists=ambiguous
+      ?S.cycles.map(cy=>{const l=found.filter(x=>x.dc.id===cy.id);return l.length?`<div class="cs-sub" style="margin:6px 0 4px">${escA(csCycName(cy))}</div>${l.map(row).join('')}`:'';}).join('')
+      :found.map(row).join('');
     body=`<div class="lbl mb8">Step 3 — Confirm</div>
-      <div style="font-size:13px;color:var(--t2);line-height:1.6;margin-bottom:10px">Copy <b style="color:var(--t)">Week ${_cwSrc+1}</b> into:</div>
-      <div style="max-height:30vh;overflow-y:auto;font-size:13px;color:var(--t);line-height:1.8;font-family:var(--fn);margin-bottom:12px">
-        ${st.map(x=>`· <b>Week ${x.w+1}</b> — ${x.replaced} session${x.replaced!==1?'s':''} replaced${x.added?`, +${x.added} day${x.added!==1?'s':''} added`:''}${x.kept?`, ${x.kept} extra day${x.kept!==1?'s':''} left as is`:''}`).join('<br>')}
-      </div>
-      <div style="font-size:12px;color:#e0a060;background:rgba(160,100,40,.1);border:1px solid #5a4010;border-radius:6px;padding:8px;margin-bottom:14px;line-height:1.5">⚠ Any exercises or logged data in ${tg.length>1?'these weeks':'this week'} will be replaced${resetTotal?` — ${resetTotal} session${resetTotal!==1?'s':''} already marked done or missed will be reset`:''}. The copied data appears as grey ghost text, ready to log over. One-off wildcard days aren’t copied. This can be undone with ↩ Undo immediately after.</div>
+      <div class="lbl mb4" style="color:var(--t2)">Copy</div>
+      <div style="margin-bottom:10px;display:flex;align-items:center;gap:8px">${chip(sc,_cwSrc.week,true)}<span class="cs-sub">${cwSummary(sc,_cwSrc.week)}</span></div>${ambiguous?`<div class="cs-sub" style="margin:-6px 0 10px">${escA(csCycName(sc))}</div>`:''}
+      <div class="lbl mb4" style="color:var(--t2)">Into <span style="text-transform:none;letter-spacing:0">(${found.length} week${found.length!==1?'s':''})</span></div>
+      <div style="max-height:28vh;overflow-y:auto;margin-bottom:10px">${lists}</div>
+      <div style="font-size:12px;color:#e0a060;background:rgba(160,100,40,.1);border:1px solid #5a4010;border-radius:6px;padding:8px;margin-bottom:14px;line-height:1.5">⚠ Any exercises or logged data in ${found.length>1?'these weeks':'this week'} will be replaced${resetTotal?` — ${resetTotal} session${resetTotal!==1?'s':''} already marked done or missed will be reset`:''}${olderWeeks?` — ${olderWeeks} week${olderWeeks!==1?'s are':' is'} in an earlier cycle`:''}. The copied data appears as grey ghost text, ready to fill in. One-off wildcard days aren’t copied. This can be undone with ↩ Undo immediately after.</div>
       <div style="display:flex;gap:8px">
         <button onclick="cwExecute()" style="flex:1;height:42px;background:rgba(201,168,76,.1);border:1px solid var(--gdk);border-radius:6px;color:#c9a84c;font-family:var(--fn);font-size:13px;font-weight:700;cursor:pointer">Yes, Copy Week</button>
         <button onclick="cwClose()" style="flex:1;height:42px;background:#0c1828;border:1px solid #253d57;border-radius:6px;color:var(--t2);font-family:var(--fn);font-size:13px;font-weight:700;cursor:pointer">Cancel</button>
       </div>`;
   }
-  el.innerHTML=`<div class="swsh" style="max-width:360px" onclick="event.stopPropagation()">
+  el.innerHTML=`<div class="swsh" style="max-width:380px" onclick="event.stopPropagation()">
     <div class="sw-hdl"></div>
     <div class="fbet mb8"><div class="lbl">Copy Week</div><button class="tba xbtn" onclick="cwClose()">✕</button></div>
     ${body}
   </div>`;
+  const nl=document.getElementById('cw-list');if(nl)nl.scrollTop=keepScroll;
 }
-function cwPickSource(w){_cwSrc=w;_cwTargets=new Set();_cwStep=2;cwRender();}
-function cwToggleTarget(w){if(_cwTargets.has(w))_cwTargets.delete(w);else _cwTargets.add(w);cwRender();}
+function cwPickSource(cid,w){
+  _cwSrc={cid,week:w};_cwTargets=new Set();_cwStep=2;
+  _cwOpen['c:'+cid]=true;if(S.cid)_cwOpen['c:'+S.cid]=true; // show where it came from, and the active cycle
+  cwRender();
+}
+function cwToggleTarget(cid,w){
+  const k=cwKey(cid,w);
+  if(_cwTargets.has(k))_cwTargets.delete(k);else _cwTargets.add(k);
+  cwRender();
+}
+function cwToggleAll(cid){
+  const cyc=S.cycles.find(c=>c.id===cid);if(!cyc)return;
+  const ks=cwWeeks(cyc).filter(w=>!cwIsSrc(cid,w)).map(w=>cwKey(cid,w));
+  const allOn=ks.length>0&&ks.every(k=>_cwTargets.has(k));
+  ks.forEach(k=>{if(allOn)_cwTargets.delete(k);else _cwTargets.add(k);});
+  cwRender();
+}
+function cwClearSel(){_cwTargets=new Set();cwRender();}
 function cwSelectOthers(){
-  const cyc=S.cycles.find(c=>c.id===S.cid);if(!cyc)return;
-  cwWeeks(cyc).forEach(w=>{if(w!==_cwSrc)_cwTargets.add(w);});cwRender();
+  const cyc=_cwSrc&&S.cycles.find(c=>c.id===_cwSrc.cid);if(!cyc)return;
+  cwWeeks(cyc).forEach(w=>{if(!cwIsSrc(cyc.id,w))_cwTargets.add(cwKey(cyc.id,w));});cwRender();
 }
 function cwSelectAfter(){
-  const cyc=S.cycles.find(c=>c.id===S.cid);if(!cyc)return;
-  cwWeeks(cyc).forEach(w=>{if(w>_cwSrc)_cwTargets.add(w);});cwRender();
+  const cyc=_cwSrc&&S.cycles.find(c=>c.id===_cwSrc.cid);if(!cyc)return;
+  cwWeeks(cyc).forEach(w=>{if(w>_cwSrc.week)_cwTargets.add(cwKey(cyc.id,w));});cwRender();
 }
-function copyWeekInto(cyc,srcWeek,destWeek){
-  // Mirror every permanent session of srcWeek into destWeek, matched by day.
-  // Missing days are created; the target's own extra days are left alone.
+function copyWeekInto(cyc,srcWeek,destWeek,destCyc){
+  // Mirror every permanent session of srcWeek (in cyc) into destWeek (of destCyc, default: the same
+  // cycle), matched by day. Missing days are created; the target's own extra days are left alone.
+  const dc=destCyc||cyc;
   cyc.sessions.filter(s=>s.week===srcWeek&&!s.isWildcard).forEach(ss=>{
-    let dest=cyc.sessions.find(s=>s.week===destWeek&&s.day===ss.day);
+    let dest=dc.sessions.find(s=>s.week===destWeek&&s.day===ss.day);
     if(!dest){
       dest={week:destWeek,day:ss.day,type:ss.type,done:false,missed:false,notes:'',isHomeGym:ss.isHomeGym||false,exercises:[]};
-      cyc.sessions.push(dest);
+      dc.sessions.push(dest);
     }
     delete dest.isWildcard; // it is now a mirror of a permanent session
     copySessionData(ss,dest);
   });
 }
 function cwExecute(){
-  const cyc=S.cycles.find(c=>c.id===S.cid);if(!cyc||_cwSrc===null)return;
+  if(!_cwSrc)return;
+  const sc=S.cycles.find(c=>c.id===_cwSrc.cid);if(!sc)return;
   saveUndo('Copy Week');
-  const tg=[..._cwTargets].sort((a,b)=>a-b);
-  tg.forEach(w=>copyWeekInto(cyc,_cwSrc,w));
-  const n=tg.length,from=_cwSrc+1;
+  let n=0;const touched=new Set();
+  S.cycles.forEach(dc=>{
+    [..._cwTargets].map(k=>k.split('|')).filter(k=>k[0]===dc.id).map(k=>+k[1]).sort((a,b)=>a-b).forEach(w=>{
+      copyWeekInto(sc,_cwSrc.week,w,dc);n++;touched.add(dc.id);
+    });
+  });
+  const from=_cwSrc.week+1;
   cwClose();
   save();rv();
-  notify('Week '+from+' copied into '+n+' week'+(n!==1?'s':''));
+  notify('Week '+from+' copied into '+n+' week'+(n!==1?'s':'')+(touched.size>1?' across '+touched.size+' cycles':''));
 }
 function sbdbCopyConfirm(){
   const cyc=S.cycles.find(c=>c.id===S.cid);
@@ -2773,6 +2840,8 @@ function copyCycleSessions(prev){
         trmWeight:'',trmEquipment:'',trmNotes:'',
         trmCarried:Object.keys(trmCarried).length?trmCarried:null,
         trmCarriedVals:Object.keys(trmCarriedVals).length?trmCarriedVals:null,
+        // the Max / Volume / Speed pill is part of the plan, so it carries into the next cycle too
+        berserkerLabel:ex.berserkerLabel||(src&&src.berserkerLabel)||null,
         sets:newSets};
       if(ex.supersetWith){
         const srcB=((src&&src.supersetWith)||ex.supersetWith).sets||[];
@@ -2785,9 +2854,14 @@ function copyCycleSessions(prev){
       return nx;
     });
     exercises.forEach((e,i)=>e.sortOrder=i);
+    // A ruck's numbers, equipment and notes, and the session notes, carry as grey ghost text too
+    const rd=sess.ruckData||{},rc={};
+    if(sess.type==='ruck')['weight','distance','duration','notes','equipment'].forEach(f=>{if(rd[f]!=null&&String(rd[f]).trim()!=='')rc[f]=String(rd[f]);});
     return{week:sess.week,day:sess.day,type:sess.type,
       done:false,missed:false,notes:'',isHomeGym:sess.isHomeGym||false,
+      carriedNotes:(sess.notes||'').trim()?sess.notes:null,
       ruckData:sess.type==='ruck'?{weight:'',distance:'',duration:'',notes:'',equipment:''}:null,
+      ruckCarried:Object.keys(rc).length?rc:null,
       exercises};
   });
 }
@@ -4729,7 +4803,7 @@ function vSettings(c){
   <div class="card">
     <div class="sect">📋 Copy Week</div>
     <div style="font-size:12px;color:var(--t2);font-family:var(--fn);line-height:1.6;margin-bottom:12px">
-      Pick a week in the active cycle and copy all of its sessions into one or more other weeks. Exercises, order and supersets carry across exactly — logged data clears into grey ghost text, ready to fill in. One-off wildcard days stay behind.
+      Pick a week from any cycle and copy all of its sessions into weeks of the same cycle or any other. Exercises, order and supersets carry across exactly — logged data clears into grey ghost text, ready to fill in. One-off wildcard days stay behind.
     </div>
     <button class="btn btns" style="width:100%;color:var(--gd);border-color:var(--gdk)" onclick="copyWeekPicker()">📋 Copy a Week</button>
   </div>
@@ -4780,7 +4854,7 @@ function vSettings(c){
   <div style="text-align:center;padding:20px;color:var(--t2)">
     <div style="font-family:var(--fn);font-size:20px;font-weight:800;letter-spacing:.12em;color:var(--gd);margin-bottom:4px">APEX FORTIS</div>
     <div style="font-size:12px;font-family:var(--fn);letter-spacing:.06em;line-height:1.6">Version 3.0 &nbsp;·&nbsp; Built for Strength Athletes<br><span style="color:var(--t2)">Surviving the Zombie Apocalypse</span></div>
-    <div style="font-size:11px;margin-top:4px;color:var(--t2)">${S.lib.length} exercises · ${S.cycles.length} cycles · ${S.prs.length} PRs</div>
+    <div style="font-size:11px;margin-top:4px;color:var(--t2)">${S.lib.length} exercises · ${S.cycles.length} cycles · ${S.prs.length} PRs · build ${APP_BUILD}</div>
   </div>`;
 }
 function setUnit(newUnit){
@@ -4939,7 +5013,7 @@ function setupPWA(){
   if('serviceWorker' in navigator){
     try{
       const swCode=`
-const CV='af-cache-v27';
+const CV='af-cache-${APP_BUILD}';
 self.addEventListener('install',e=>{self.skipWaiting();});
 self.addEventListener('activate',e=>{e.waitUntil(Promise.all([self.clients.claim(),caches.keys().then(ks=>Promise.all(ks.map(k=>caches.delete(k))))]));});
 self.addEventListener('fetch',e=>{
